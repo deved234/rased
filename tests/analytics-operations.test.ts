@@ -164,6 +164,15 @@ describe('Administrative analytics boundaries', () => {
     expect(qa.every(d => d.insights.every(i => i.sql.includes("'qa'") && !i.sql.includes("'production'")))).toBe(true)
     expect(() => dashboardDefinitions('PRIVATE_CANARY')).toThrow('environment')
   })
+  it('keeps every card within PostHog insight field limits', () => {
+    // PostHog rejects an insight whose description exceeds 400 characters (HTTP 400),
+    // which stops provisioning midway and leaves later dashboards uncreated.
+    for (const environment of ['production', 'qa']) {
+      const cards = dashboardDefinitions(environment).flatMap((d: { insights: { name: string; description: string }[] }) => d.insights)
+      const tooLong = cards.filter((c: { name: string; description: string }) => c.description.length > 400 || c.name.length > 400).map((c: { name: string }) => c.name)
+      expect(tooLong, environment).toEqual([])
+    }
+  })
   it('uses cloud-verified HogQL date signatures with explicit UTC conversion', () => {
     const cards = dashboardDefinitions().flatMap((d: { insights: { name: string; sql: string }[] }) => d.insights)
     for (const card of cards) {
