@@ -2,7 +2,7 @@
 // No production endpoint is contacted; all databases are fresh TEMP fixtures.
 import assert from 'node:assert/strict'
 import { Worker } from 'node:worker_threads'
-import { mkdtempSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -214,4 +214,11 @@ try {
   await close()
   console.log(`TELEMETRY WORKER PASSED (${passed} assertions). Synthetic profile: ${root}`)
 } catch(error) { console.error(error); process.exitCode=1 }
-finally {if(worker) await worker.terminate()}
+finally {
+  if(worker) await worker.terminate()
+  if (process.env.RASED_KEEP_TEST_PROFILES === '1') console.log(`Keeping telemetry worker profile: ${root}`)
+  else {
+    try { rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) }
+    catch (err) { console.warn(`Warning: failed to remove ${root}: ${err instanceof Error ? err.message : String(err)}`) }
+  }
+}

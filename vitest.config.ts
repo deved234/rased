@@ -6,6 +6,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],
+    globalSetup: ['tests/temp-leak-guard.ts'],
     testTimeout: 15000,
     pool: 'forks'
   }

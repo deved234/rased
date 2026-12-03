@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openDatabase, closeDatabase, type Db } from '../src/storage/db.js'
@@ -13,8 +13,11 @@ import { parseProjectBody } from '../src/collector/projectBody.js'
 import { dispatchPending } from '../src/main/notifier.js'
 import { matchesDefinition } from '../src/shared/filters.js'
 
-const databases: Db[] = []
-afterEach(() => { for (const db of databases.splice(0)) if (db.isOpen) closeDatabase(db) })
+const databases: Db[] = [], dirs: string[] = []
+afterEach(() => {
+  for (const db of databases.splice(0)) if (db.isOpen) closeDatabase(db)
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+})
 function seed(path = ':memory:', n = 3): Db {
   const db = openDatabase(path); databases.push(db)
   upsertProjectsBatch(db, Array.from({ length: n }, (_, i) => ({ source: 'mostaql', externalId: String(i + 1), url: `https://mostaql.com/go/${i + 1}`, title: `Project ${i + 1}`, descriptionExcerpt: 'React work', publishedAt: null, publishedRaw: null })), { now: '2020-01-01T00:00:00.000Z', discoveryKind: 'initial' })
@@ -24,7 +27,8 @@ const body = readFileSync('tests/fixtures/detail-body.html', 'utf8')
 
 describe('UI fixes: storage and policies', () => {
   it('migrates an actual v2 schema with settings/read/events/waits and preserves them after reopening', () => {
-    const file = join(mkdtempSync(join(tmpdir(), 'rased-migration-')), 'v2.db')
+    const dir = mkdtempSync(join(tmpdir(), 'rased-migration-')); dirs.push(dir)
+    const file = join(dir, 'v2.db')
     let db = seed(file)
     setReadState(db, 1, true)
     createPendingEvents(db, [2], 'new_project', '2020-01-01T00:00:00.000Z')

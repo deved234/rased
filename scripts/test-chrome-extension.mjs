@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { createRequire } from 'node:module'
-import { mkdtempSync,mkdirSync,cpSync,writeFileSync } from 'node:fs'
+import { mkdtempSync,mkdirSync,cpSync,rmSync,writeFileSync } from 'node:fs'
 import { join,resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
@@ -124,4 +124,4 @@ try{
   check('Chrome restart reconnects with persisted pairing, without another code',broker.status().clients[0].id===pairing.id&&broker.status().pairing.length===0)
   writeFileSync(resolve('out/extension-test-result.json'),JSON.stringify({checks,events,root,posts},null,2))
   console.log(JSON.stringify({checks,events,root,posts}))
-}catch(error){console.log('Failure status',JSON.stringify(broker.status()));for(const p of browser?.pages()??[])console.log('PAGE',p.url(),await p.evaluate(()=>({body:document.body.innerHTML,fields:[...document.querySelectorAll('input,textarea')].map(e=>({id:e.id,visible:e.getClientRects().length,form:!!e.form,value:e.value}))})));throw error}finally{await browser?.close();broker.dispose();await broker.setup.unregister();db.close()}
+}catch(error){console.log('Failure status',JSON.stringify(broker.status()));for(const p of browser?.pages()??[])console.log('PAGE',p.url(),await p.evaluate(()=>({body:document.body.innerHTML,fields:[...document.querySelectorAll('input,textarea')].map(e=>({id:e.id,visible:e.getClientRects().length,form:!!e.form,value:e.value}))})));throw error}finally{await browser?.close();broker.dispose();await broker.setup.unregister();db.close();if(process.env.RASED_KEEP_TEST_PROFILES==='1')console.log('Keeping test profile:',root);else{try{rmSync(root,{recursive:true,force:true,maxRetries:10,retryDelay:200})}catch(err){console.warn('Warning: failed to remove',root,err instanceof Error?err.message:String(err))}}}
