@@ -23,6 +23,7 @@ import type {
 
 import type {
   AppSettings,
+  AppSettingsPatch,
   DetailsChangedEvent,
   DiagnosticEntry,
   FilterDefinition,
@@ -127,7 +128,7 @@ export interface RasedApi {
   setReadState(id: number, read: boolean): Promise<void>
   markAllRead(): Promise<number>
   getSettings(): Promise<AppSettings>
-  updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>
+  updateSettings(patch: AppSettingsPatch): Promise<AppSettings>
   getHealth(): Promise<SourceHealth>
   getKhamsatHealth(): Promise<SourceHealth>
   getNafezlyHealth(): Promise<SourceHealth>

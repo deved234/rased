@@ -54,6 +54,7 @@ import {
   sanitizeFilterDefinition,
   sanitizeUserStatePatch,
   type AppSettings,
+  type AppSettingsPatch,
   type MutationResult,
   type ProjectQuery,
   type ProjectFull,
@@ -2163,12 +2164,11 @@ function registerIpc(): void {
     return n
   })
   ipcMain.handle(IPC.getSettings, () => settings)
-  ipcMain.handle(IPC.updateSettings, (_e, patch: Partial<AppSettings>) => {
+  ipcMain.handle(IPC.updateSettings, (_e, patch: AppSettingsPatch) => {
     if (!localSender(_e)) throw new Error('untrusted-sender')
     if (patch?.quickApply !== undefined && !validQuickApply({ ...patch.quickApply, template: settings.quickApply.template })) throw new Error('invalid-quick-apply-settings')
     if(patch?.quickApply?.enabled&&!extension?.available())throw Error('extension-not-paired')
-    const p = (patch ?? {}) as Partial<AppSettings>
-    const next = mergeSettings(settings, p)
+    const next = mergeSettings(settings, patch ?? {})
     saveSettings(next)
     compactWin?.setAlwaysOnTop(next.ui.compactAlwaysOnTop)
     emitHealth()

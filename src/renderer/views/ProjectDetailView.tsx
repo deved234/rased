@@ -115,11 +115,10 @@ export function ProjectDetailView({
   }, [])
 
   React.useEffect(() => {
-    return registerNavigationBlocker((proceed) => {
-      if (noteRef.current.note === noteRef.current.savedNote) return true
-      setConfirmLeave(() => proceed)
-      return false
-    })
+    return registerNavigationBlocker(
+      () => noteRef.current.note !== noteRef.current.savedNote,
+      proceed => setConfirmLeave(() => proceed)
+    )
   }, [])
 
   React.useEffect(() => {

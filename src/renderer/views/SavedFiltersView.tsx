@@ -50,7 +50,7 @@ export function SavedFiltersView({
           <h2>{t.navFilters}</h2>
           <p className="desc">{t.keywordExcerptNote}</p>
           <div className="set-row">
-            <button className="btn primary sm" onClick={() => setCreating(true)}>
+            <button className="btn primary sm" data-tour="filters" onClick={() => setCreating(true)}>
               <Icon name="plus" size={15} /> {t.saveFilterBtn}
             </button>
           </div>

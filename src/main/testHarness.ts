@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { isReleaseVersion } from '../shared/whatsNew.js'
 import type { AppSettings } from '../shared/types.js'
+import { TOUR_VERSION } from '../shared/tour.js'
 
 /** macOS reports /var/folders/... while Electron resolves --user-data-dir to /private/var/.... */
 function canonicalInsideTemp(profile: string): boolean {
@@ -161,8 +162,9 @@ export function isolatedTestHarness(profile: string, argv: string[]): null | {
   }
   const initializeSettings = (settings: AppSettings, currentVersion: string, save: (settings: AppSettings) => void): void => {
     // Persist before renderer startup so later database reads/merges cannot restore an unseen marker.
-    // The one-time community invite is exercised with the What's New fixture; elsewhere it would shift layouts.
-    if (suppressWhatsNew && (settings.whatsNewSeen !== currentVersion || !settings.ui.communityInviteSeen)) save({ ...settings, whatsNewSeen: currentVersion, ui: { ...settings.ui, communityInviteSeen: true } })
+    if (suppressWhatsNew && (settings.whatsNewSeen !== currentVersion || !settings.ui.communityInviteSeen || settings.ui.tourSeen === null)) {
+      save({ ...settings, whatsNewSeen: currentVersion, ui: { ...settings.ui, communityInviteSeen: true, tourSeen: settings.ui.tourSeen ?? TOUR_VERSION } })
+    }
   }
   return { fetchImpl, aiFetchImpl, record, appVersion, suppressWhatsNew, initializeSettings }
 }

@@ -88,7 +88,7 @@ export function ProposalSettings({ lang }: { lang: Lang }): React.ReactElement {
     finally { setBusy(false) }
   }
   return <div className="set-group proposal-settings">
-    <h2>{ar ? 'مساعد العروض' : 'Proposal Assistant'}</h2>
+    <h2 data-tour="assistant">{ar ? 'مساعد العروض' : 'Proposal Assistant'}</h2>
     <p className="desc">{ar ? 'اختر الشركة والموديل. لا تُولّد عروض ولا تُرسل بيانات مشاريع تلقائيًا أثناء الرصد.' : 'Choose a provider and model. No project data is sent or draft generated while watching.'}</p>
     <div className="readiness-summary"><strong>{hasKey ? (ar ? 'مفتاح محفوظ' : 'Key saved') : (ar ? 'ابدأ بإضافة مفتاح' : 'Start by adding a key')}</strong><span>{status?.verification?.model === selection.model ? (ar ? 'الموديل اختُبر بنجاح' : 'Model verified') : (ar ? 'لم يُتحقق من الموديل المختار' : 'Selected model not verified')}</span></div>
     <div className="set-row"><label htmlFor="setup-provider">{ar ? '1. الشركة' : '1. Provider'}</label><select id="setup-provider" className="select" disabled={busy || !setup} value={provider} onChange={e => {

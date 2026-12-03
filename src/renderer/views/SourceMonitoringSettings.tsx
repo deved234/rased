@@ -19,7 +19,7 @@ export function SourceMonitoringSettings({ lang, settings, health, patchSettings
   }
   const features = { details: ar ? 'تفاصيل داخل راصد' : 'Details in RASED', categories: ar ? 'تصنيفات مؤكدة للفلاتر' : 'Verified category filters', ai: ar ? 'مساعد العروض' : 'AI proposals', quickApply: ar ? 'التقديم السريع' : 'Quick Apply' }
   return <>
-    <div className="set-group monitoring-intro">
+    <div className="set-group monitoring-intro" data-tour="monitoring">
       <h2>{ar ? 'إدارة المنصات وصحة الرصد' : 'Platforms and monitoring health'}</h2>
       <p className="hint">{ar ? 'تفعيل المنصة يُحفظ بعد إعادة التشغيل. الإيقاف المؤقت يخص هذه الجلسة وحدها؛ إعادة التفعيل لا تلغيه. كتم التنبيهات لا يوقف الجلب، وتعطيل المنصة لا يحذف فرصها المحفوظة.' : 'Platform enablement survives restart. Pause lasts for this session; re-enabling does not clear it. Muting alerts does not stop polling, and disabling a platform keeps its saved opportunities.'}</p>
       <p className="hint">{ar ? 'الفترات تقريبية وتزداد عند بطء الشبكة أو التهدئة. التحديث والاستئناف وإعادة التفعيل تحترم التهدئة؛ لا تتغير السرعة لمجرد قلة المشاريع.' : 'Intervals are approximate and increase with slow responses or backoff. Refresh, resume and re-enabling respect cooldowns; low project volume does not reduce polling speed.'}</p>

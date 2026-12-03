@@ -42,7 +42,7 @@ export function QuickApplySettings({settings}:{settings:AppSettings}):React.Reac
         <strong>{status?.selectedId?(ar?'البروفايل مربوط':'Profile paired'):(ar?'اربط Chrome للتقديم السريع':'Pair Chrome for Quick Apply')}</strong>
         {status?.selectedId&&<span>{status.clients.find(p=>p.selected)?.connected?(ar?'متصل الآن':'Connected now'):(ar?'اتصال البروفايل غير متاح الآن':'Profile currently offline')}</span>}
       </div>
-      <button className="btn primary extension-wizard-launch" onClick={openExtensionWizard}>{status?.selectedId?(ar?'افتح المعالج مرة أخرى':'Open again'):(ar?'ابدأ معالج تركيب الإضافة':'Start the extension setup wizard')}</button>
+      <button className="btn primary extension-wizard-launch" data-tour="quick-apply" onClick={openExtensionWizard}>{status?.selectedId?(ar?'افتح المعالج مرة أخرى':'Open again'):(ar?'ابدأ معالج تركيب الإضافة':'Start the extension setup wizard')}</button>
     </div>
     <details className="setup-disclosure extension-advanced">
       <summary>{ar?'إعدادات متقدمة':'Advanced'}</summary>

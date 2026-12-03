@@ -350,7 +350,7 @@ export function ProjectsView({
         <div className={showUpdating ? 'small muted search-progress active' : 'small muted search-progress'} role="status">{showUpdating ? (lang === 'ar' ? 'جارٍ تحديث نتائج البحث…' : 'Updating search results…') : '\u00a0'}</div>
         {def.source === 'all' && def.categoryFilter.mode === 'selected' && <div className="banner">{t.filterCategoryScope}</div>}
         <div className="list-toolbar">
-          <div className="source-segment" role="group" aria-label={t.filterSource}>
+          <div className="source-segment" data-tour="sources" role="group" aria-label={t.filterSource}>
             {(['all', 'mostaql', 'khamsat', 'nafezly', 'kaf'] as const).map(source => (
               <button key={source} className={def.source === source ? 'source-option active' : 'source-option'} aria-pressed={def.source === source} onClick={() => applyDefinition(source === 'khamsat' || source === 'nafezly' || source === 'kaf' ? { ...fullDef, source, categoryFilter: { ...def.categoryFilter, mode: 'all', categories: [] }, ...(source === 'kaf' ? {} : { budgetMin: null, budgetMax: null, includeUnknownBudget: true }) } : { ...fullDef, source })}>
                 {source === 'all' ? (lang === 'ar' ? 'كل المصادر' : 'All sources') : source === 'mostaql' ? t.sourceMostaql : source === 'khamsat' ? t.sourceKhamsat : source === 'kaf' ? t.sourceKaf : t.sourceNafezly}

@@ -32,3 +32,19 @@ describe('community invite preference', () => {
     expect(sanitizeSettings({ ui: { communityInviteSeen: 1 } }).ui.communityInviteSeen).toBe(false)
   })
 })
+
+describe('welcome tour preference', () => {
+  it('defaults to unseen for fresh installs and existing UI preferences', () => {
+    expect(defaultSettings().ui.tourSeen).toBeNull()
+    expect(sanitizeSettings({ ui: { theme: 'light' } }).ui.tourSeen).toBeNull()
+  })
+
+  it('keeps positive integer versions', () => {
+    expect(sanitizeSettings({ ui: { tourSeen: 1 } }).ui.tourSeen).toBe(1)
+    expect(sanitizeSettings({ ui: { tourSeen: 2 } }).ui.tourSeen).toBe(2)
+  })
+
+  it.each([null, '1', true, 0, -1, 1.5, Infinity, Number.MAX_SAFE_INTEGER + 1])('normalizes %j to unseen', tourSeen => {
+    expect(sanitizeSettings({ ui: { tourSeen } }).ui.tourSeen).toBeNull()
+  })
+})

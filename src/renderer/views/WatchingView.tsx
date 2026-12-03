@@ -294,7 +294,7 @@ export function WatchingView({ lang, memory, onOpenProject }: WatchingViewProps)
       onScroll={handleScroll}
       dir={lang === 'ar' ? 'rtl' : 'ltr'}
     >
-      <header className="watch-header">
+      <header className="watch-header" data-tour="watch">
         <h2 ref={headingRef} tabIndex={-1} className="watch-title">
           {t.navWatching}
         </h2>

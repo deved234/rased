@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { rased } from './api.js'
 import { currentRoute } from './router.js'
 import type { Route } from './router.js'
-import { defaultSettings, type AppSettings, type PageResult, type FilterDefinition, type SourceHealth } from '@shared/types.js'
+import { defaultSettings, type AppSettings, type AppSettingsPatch, type PageResult, type FilterDefinition, type SourceHealth } from '@shared/types.js'
 import { defaultFilterDefinition } from '@shared/types.js'
 
 export function useHashRoute(): Route {
@@ -15,7 +15,7 @@ export function useHashRoute(): Route {
   return route
 }
 
-export function useSettings(epoch = 0): [AppSettings, (patch: Partial<AppSettings>) => Promise<void>, boolean] {
+export function useSettings(epoch = 0): [AppSettings, (patch: AppSettingsPatch) => Promise<void>, boolean] {
   const [settings, setSettings] = useState<AppSettings>(defaultSettings())
   const [ready, setReady] = useState(false)
   useEffect(() => {
@@ -36,7 +36,7 @@ export function useSettings(epoch = 0): [AppSettings, (patch: Partial<AppSetting
       off()
     }
   }, [epoch])
-  const patch = useCallback(async (p: Partial<AppSettings>) => {
+  const patch = useCallback(async (p: AppSettingsPatch) => {
     const next = await rased.updateSettings(p)
     setSettings(next)
   }, [])
