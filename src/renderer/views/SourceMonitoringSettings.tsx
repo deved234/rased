@@ -1,5 +1,6 @@
 import React from 'react'
 import { SOURCES, type SourceId } from '@shared/sources.js'
+import { quickApplySupported } from '@shared/quickApply.js'
 import type { AppSettings, SourceHealth } from '@shared/types.js'
 import { STRINGS, type Lang } from '../i18n.js'
 import { rased } from '../api.js'
@@ -9,7 +10,7 @@ import { SourceHealthDetails } from '../components/SourceHealthDetails.js'
 
 export function SourceMonitoringSettings({ lang, settings, health, patchSettings }: { lang: Lang; settings: AppSettings; health: Record<SourceId, SourceHealth | null>; patchSettings: (patch: Partial<AppSettings>) => Promise<void> }): React.ReactElement {
   const ar = lang === 'ar', t = STRINGS[lang]
-  const quickApplyAvailable = rased.platform === 'win32'
+  const quickApplyAvailable = quickApplySupported(rased.platform)
   const [actionError, setActionError] = React.useState(false), [report, setReport] = React.useState<'busy' | 'ok' | 'error' | null>(null)
   const [busySource, setBusySource] = React.useState<SourceId | null>(null)
   const act = (id: SourceId, action: () => Promise<unknown>): void => {

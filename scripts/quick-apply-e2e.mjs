@@ -1,15 +1,20 @@
 // Retirement integration: real main/preload/React/SQLite, isolated TEMP data only.
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
-import {existsSync,readFileSync,writeFileSync,mkdirSync} from 'node:fs'
+import {existsSync,lstatSync,readFileSync,realpathSync,writeFileSync,mkdirSync,rmSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {createConnection} from 'node:net'
-import {createHash} from 'node:crypto'
 import {spawn,spawnSync} from 'node:child_process'
 import {newProfile,startApp,stopApp,pageWs,evaluate,eventually,parseArgs,targets,call,sleep,persistentSession,settles,electronPath} from './cdp-tools.mjs'
-// Quick Apply is Windows-only for now (docs/QUICK_APPLY.md); other systems skip the retired bridge flow.
-if(process.platform!=='win32'){console.log('Quick Apply bridge is Windows-only; skipped on '+process.platform+'.');process.exit(0)}
+// Keep Unix sockets in the test profile, even when teardown must force-stop Electron.
+if(process.platform!=='win32')process.env.TMPDIR='/tmp'
 const args=parseArgs(process.argv.slice(2)), profile=newProfile(),port=9366
+const windows=process.platform==='win32',nativeHostsDir=join(profile,'chrome-native-hosts')
+const extraEnv=windows?undefined:{
+  RASED_TEST_NATIVE_HOSTS_DIR:nativeHostsDir,
+  XDG_RUNTIME_DIR:process.platform==='linux'?profile:process.env.XDG_RUNTIME_DIR
+}
+if(!windows)mkdirSync(nativeHostsDir)
 writeFileSync(join(profile,'telemetry-fixture.json'),'{}')
 const db=new DatabaseSync(join(profile,'rased.db'))
 const schema=readFileSync('src/storage/migrations.ts','utf8'),migrations=[...schema.matchAll(/\/\* \d+ \*\/ `([\s\S]*?)`/g)]
@@ -20,7 +25,7 @@ for(const [id,source] of [[1,'mostaql'],[2,'nafezly'],[3,'khamsat']])db.prepare(
 db.prepare("INSERT INTO settings(key,value) VALUES('app',?)").run(JSON.stringify({khamsatEnabled:false,nafezlyEnabled:false,quickApply:{enabled:true,template:'Preserved template',budgetPositionPercent:50,extraDays:1}}))
 db.prepare('INSERT INTO quick_apply_tickets(ticket,project_id,expires_at) VALUES(?,?,?)').run('a'.repeat(32),1,Date.now()+60000)
 for(const name of ['rased-quick-apply-mostaql','rased-quick-apply-nafezly','unrelated-profile']){const path=join(profile,'Partitions',name);mkdirSync(path,{recursive:true});writeFileSync(join(path,'Cookies'),'fixture')}
-const child=startApp({exe:args.exe??electronPath(),app:args.app??(args.exe?undefined:'out/main/index.js'),profile,port})
+const child=startApp({exe:args.exe??electronPath(),app:args.app??(args.exe?undefined:'out/main/index.js'),profile,port,extraEnv})
 let checks=0
 let bridgeSocket
 const check=(name,value)=>{assert.ok(value,name);checks++;console.log('PASS '+name)}
@@ -49,8 +54,7 @@ try {
  check('settings show preserved template',(await ev('window.rased.getProfileSet()')).set.profiles[0].quickTemplate==='Preserved template'&&await ev("!!document.querySelector('#quick-template-source button')&&!document.querySelector('#quick-template')"))
  check('extension toggle requires pairing and embedded login is absent',await ev("!Array.from(document.querySelectorAll('button')).some(b=>/الدخول|حذف جلسة|Sign in|Delete session/.test(b.textContent)) && document.querySelector('section.set-group input[type=checkbox]').disabled"))
  check('extension setup and Khamsat exclusion disclosed',await settles(()=>ev("document.body.textContent.includes('خمسات غير مشمول')&&document.body.textContent.includes('تحميل إضافة غير مضغوطة')")))
- mkdirSync('.local/qa/screenshots/quick-apply',{recursive:true})
- writeFileSync('.local/qa/screenshots/quick-apply/ar-settings.png',Buffer.from((await call(ws,'Page.captureScreenshot',{format:'png'})).data,'base64'))
+ writeFileSync(join(profile,'ar-settings.png'),Buffer.from((await call(ws,'Page.captureScreenshot',{format:'png'})).data,'base64'))
  await saveTemplate('Updated template')
  await ev("window.rased.updateSettings({quickApply:{enabled:false,template:'Ignored legacy template',budgetPositionPercent:75,extraDays:2}})")
  check('template settings remain editable',(await ev('window.rased.getSettings()')).quickApply.template==='Updated template')
@@ -59,18 +63,24 @@ try {
  await ev("window.rased.updateSettings({language:'en'})")
  await eventually(()=>ev("document.documentElement.lang==='en'"))
  check('English explains unpacked extension setup',await settles(()=>ev("document.body.textContent.includes('Load unpacked')")))
- writeFileSync('.local/qa/screenshots/quick-apply/en-settings.png',Buffer.from((await call(ws,'Page.captureScreenshot',{format:'png'})).data,'base64'))
+ writeFileSync(join(profile,'en-settings.png'),Buffer.from((await call(ws,'Page.captureScreenshot',{format:'png'})).data,'base64'))
  check('no embedded platform webcontents',(await targets(port)).every(t=>!/^https:\/\/(mostaql|nafezly)\.com/.test(t.url)))
  check('extension files prepared through trusted main IPC',(await ev("window.rased.extensionAction({action:'prepare'})")).ok)
  const status=await ev('window.rased.getExtensionStatus()')
- check('packaged/source helper copied to stable user folder',status.installed&&status.registered&&existsSync(join(profile,'chrome-link','bridge','rased-chrome-host.exe')))
- const root=join(profile,'chrome-link'),token=readFileSync(join(root,'bridge-token'),'utf8'),pipe='\\\\.\\pipe\\rased-extension-'+createHash('sha256').update(root).digest('hex').slice(0,24)
+ const root=join(profile,'chrome-link'),hostPath=join(root,'bridge',windows?'rased-chrome-host.exe':'rased-chrome-host')
+ check('packaged/source helper copied to stable user folder',status.installed&&status.registered&&existsSync(hostPath))
+ const {pipe,token}=JSON.parse(readFileSync(join(root,'bridge','host-config.json'),'utf8'))
+ if(!windows){
+   const manifest=JSON.parse(readFileSync(join(nativeHostsDir,'com.rased.quick_apply_integration.json'),'utf8'))
+   check('native host registered in the isolated directory',realpathSync(manifest.path)===realpathSync(hostPath))
+   const socket=lstatSync(pipe)
+   check('native connection uses a private Unix socket',socket.isSocket()&&(socket.mode&0o777)===0o600)
+ }
  const messages=[];let buffer=Buffer.alloc(0)
  bridgeSocket=createConnection(pipe)
- bridgeSocket.on('error',()=>undefined)
  bridgeSocket.on('data',chunk=>{buffer=Buffer.concat([buffer,chunk]);while(buffer.length>=4&&buffer.length>=buffer.readUInt32LE(0)+4){const n=buffer.readUInt32LE(0);messages.push(JSON.parse(buffer.subarray(4,4+n)));buffer=buffer.subarray(4+n)}})
  const send=value=>{const b=Buffer.from(JSON.stringify(value)),h=Buffer.alloc(4);h.writeUInt32LE(b.length);bridgeSocket.write(Buffer.concat([h,b]))}
- await new Promise(resolve=>bridgeSocket.once('connect',resolve));send({type:'bridge-auth',token});await eventually(()=>messages.some(m=>m.type==='bridge-ready'))
+ await new Promise((resolve,reject)=>{bridgeSocket.on('error',reject);bridgeSocket.once('connect',resolve)});send({type:'bridge-auth',token});await eventually(()=>messages.some(m=>m.type==='bridge-ready'))
  send({type:'hello',clientId:'a'.repeat(32),token:null,version:'0.1.0',protocol:1});await eventually(()=>messages.some(m=>m.type==='unpaired'));send({type:'pair-request'})
  const pending=await eventually(()=>ev('window.rased.getExtensionStatus()'),v=>v.pairing.length===1)
  const pair=pending.pairing[0]
@@ -113,7 +123,7 @@ try {
  check('empty template quick action is a precise failure',(await ev('window.rased.quickApplyProject(1)')).error==='text-empty'&&prepares().length===emptyCount)
  const notificationTicket='f'.repeat(32),notificationRequest='c'.repeat(32)
  db.prepare('INSERT INTO extension_jobs(ticket,request_id,project_id,expires_at,updated_at) VALUES(?,?,1,?,?)').run(notificationTicket,notificationRequest,Date.now()+60000,Date.now())
- const notificationEnv={...process.env};delete notificationEnv.ELECTRON_RUN_AS_NODE;delete notificationEnv.ELECTRON_RENDERER_URL
+ const notificationEnv={...process.env,...extraEnv};delete notificationEnv.ELECTRON_RUN_AS_NODE;delete notificationEnv.ELECTRON_RENDERER_URL
  const second=spawn(resolve(args.exe??electronPath()),[...(args.app??(args.exe?undefined:'out/main/index.js')?[resolve(args.app??'out/main/index.js')]:[]),'--user-data-dir='+profile,'--rased-test','rased-dev://quick-apply-v2?ticket='+notificationTicket],{env:notificationEnv,windowsHide:true,stdio:'ignore'})
  await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('notification handoff timeout')),10000);second.once('exit',()=>{clearTimeout(timeout);resolve()});second.once('error',reject)})
  await eventually(()=>db.prepare('SELECT error FROM extension_jobs WHERE request_id=?').get(notificationRequest)?.error==='text-empty')
@@ -221,7 +231,7 @@ try {
    await ev(`window.rased.updateSettings({language:${JSON.stringify(lang)},ui:{...${JSON.stringify(uiBefore)},textScale:125}})`)
    await eventually(()=>ev(`document.documentElement.lang===${JSON.stringify(lang)}`))
    check(`both quick actions fit at 900px and 125% text in ${lang}`,await settles(()=>ev("(()=>{const bs=[...document.querySelectorAll('.quick-template-action,.quick-assistant-action')];return bs.length===2&&bs.every(b=>{const r=b.getBoundingClientRect();return r.width>0&&r.left>=0&&r.right<=innerWidth})&&document.documentElement.scrollWidth<=innerWidth})()")))
-   writeFileSync(`.local/qa/screenshots/quick-apply/${lang}-actions.png`,Buffer.from((await call(ws,'Page.captureScreenshot',{format:'png'})).data,'base64'))
+   writeFileSync(join(profile,`${lang}-actions.png`),Buffer.from((await call(ws,'Page.captureScreenshot',{format:'png'})).data,'base64'))
  }
  await viewport.call('Emulation.clearDeviceMetricsOverride');viewport.close()
  await ev(`window.rased.updateSettings({ui:${JSON.stringify(uiBefore)}})`)
@@ -263,4 +273,16 @@ try {
  await ev(`window.rased.extensionAction(${JSON.stringify({action:'revoke',id:pair.id})})`)
  check('unpair disables Quick Apply without deleting template',!(await ev('window.rased.getSettings()')).quickApply.enabled)
  console.log(JSON.stringify({checks,profile}))
-}finally{bridgeSocket?.destroy();await stopApp(child);db.close();const key='HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\com.rased.quick_apply_integration';const entry=spawnSync('reg.exe',['query',key,'/ve'],{encoding:'utf8',windowsHide:true});if(entry.stdout.includes(join(profile,'chrome-link','bridge','native-host.json')))spawnSync('reg.exe',['delete',key,'/f'],{windowsHide:true})}
+}finally{
+ bridgeSocket?.destroy()
+ try{await stopApp(child)}finally{
+   db.close()
+   if(windows){
+     const key='HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\com.rased.quick_apply_integration'
+     const entry=spawnSync('reg.exe',['query',key,'/ve'],{encoding:'utf8',windowsHide:true})
+     if(entry.stdout.includes(join(profile,'chrome-link','bridge','native-host.json')))spawnSync('reg.exe',['delete',key,'/f'],{windowsHide:true})
+   }else{
+     rmSync(join(nativeHostsDir,'com.rased.quick_apply_integration.json'),{force:true})
+   }
+ }
+}

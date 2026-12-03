@@ -73,11 +73,11 @@ export async function eventually(fn, predicate = Boolean, timeout = 10000) {
 export async function settles(read, timeout = 5000) {
   try { await eventually(() => Promise.resolve().then(read).catch(() => false), Boolean, timeout); return true } catch { return false }
 }
-export function startApp({ exe, app, profile, port, url, test = true, captureOutput = false }) {
+export function startApp({ exe, app, profile, port, url, test = true, captureOutput = false, extraEnv }) {
   const args = [`--remote-debugging-port=${port}`, `--user-data-dir=${profile}`]
   if (test) args.push('--rased-test')
   if (app) args.unshift(resolve(app))
-  const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE; delete env.ELECTRON_RENDERER_URL
+  const env = { ...process.env, ...extraEnv }; delete env.ELECTRON_RUN_AS_NODE; delete env.ELECTRON_RENDERER_URL
   if (url) env.ELECTRON_RENDERER_URL = url
   const spawnOpts = process.platform === 'win32'
     ? { env, windowsHide: true, stdio: captureOutput ? ['ignore', 'pipe', 'pipe'] : 'ignore' }

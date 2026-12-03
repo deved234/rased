@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createConnection } from 'node:net'
-import { EXTENSION_ID, record, secret } from '../../src/shared/extension/protocol.js'
+import { EXTENSION_ID, record } from '../../src/shared/extension/protocol.js'
 import { encodeFrame, FrameReader } from '../../src/main/extension/framing.js'
+import { validBridgeConfig } from '../../src/main/extension/address.js'
 
 if(process.argv.includes('--self-test')) {
   process.stdout.write(encodeFrame({type:'self-test',ok:true}));process.exit(0)
@@ -10,7 +11,7 @@ if(process.argv.includes('--self-test')) {
 try {
   if(process.argv[2]!==`chrome-extension://${EXTENSION_ID}/`) throw new Error('origin-denied')
   const config:unknown=JSON.parse(readFileSync(join(dirname(process.execPath),'host-config.json'),'utf8'))
-  if(!record(config)||typeof config.pipe!=='string'||!config.pipe.startsWith('\\\\.\\pipe\\rased-extension-')||!secret(config.token)) throw new Error('invalid-config')
+  if(!validBridgeConfig(config)) throw new Error('invalid-config')
   const socket=createConnection(config.pipe)
   let authenticated=false
   const native=new FrameReader(value=>{if(!authenticated)throw new Error('not-connected');socket.write(encodeFrame(value))})

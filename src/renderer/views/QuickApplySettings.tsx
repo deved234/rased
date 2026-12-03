@@ -2,7 +2,7 @@ import React from 'react'
 import type { AppSettings } from '@shared/types.js'
 import type { ExtensionAction } from '@shared/api.js'
 import type { ExtensionStatus } from '@shared/extension/protocol.js'
-import { validQuickApply, quickPrice } from '@shared/quickApply.js'
+import { validQuickApply, quickPrice, quickApplySupported } from '@shared/quickApply.js'
 import { defaultProfile } from '@shared/proposalProfiles.js'
 import { go } from '../router.js'
 import { rased } from '../api.js'
@@ -30,9 +30,9 @@ export function QuickApplySettings({settings}:{settings:AppSettings}):React.Reac
   const act=async(action:ExtensionAction)=>{setBusy(true);try{const result=await rased.extensionAction(action);setStatus(await rased.getExtensionStatus());setMessage(result.ok?(ar?'تم':'Done'):(ar?'تعذر إتمام الخطوة. تأكد أن Chrome مثبت ثم أعد المحاولة.':'Unable to complete this step. Check Chrome installation and retry.'))}catch{setMessage(ar?'تعذر الاتصال':'Connection failed')}finally{setBusy(false)}}
   const save=async():Promise<boolean>=>{if(!validQuickApply(draft)||busy)return false;setBusy(true);try{const saved=await rased.updateSettings({quickApply:draft});baseline.current={...saved.quickApply};setDraft({...saved.quickApply});setConflict(false);setMessage(ar?'تم الحفظ':'Saved');return true}catch{setMessage(ar?'راجع القالب والقيم وربط الإضافة':'Check template, values, and extension pairing');return false}finally{setBusy(false)}}
   const unsavedDialog=useUnsavedChanges(dirty,ar,save)
-  if(rased.platform!=='win32')return <section className="set-group">
+  if(!quickApplySupported(rased.platform))return <section className="set-group">
     <h2>{ar?'التقديم السريع':'Quick Apply'}</h2>
-    <p className="hint" role="status">{ar?'التقديم السريع متاح على Windows حاليًا.':'Quick Apply is currently available on Windows only.'}</p>
+    <p className="hint" role="status">{ar?'التقديم السريع غير متاح على هذا النظام.':'Quick Apply is not available on this platform.'}</p>
   </section>
   return <section className="set-group">
     <h2>{ar?'التقديم السريع':'Quick Apply'}</h2>

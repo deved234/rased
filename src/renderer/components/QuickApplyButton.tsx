@@ -1,5 +1,6 @@
 import React from 'react'
 import { sourceAllowed } from '@shared/extension/protocol.js'
+import { quickApplySupported } from '@shared/quickApply.js'
 import { activePhase, phaseText, quickErrorText, useExtensionStatus, useQuickEnabled } from './extensionStatus.js'
 import { go, requestAction } from '../router.js'
 import { rased } from '../api.js'
@@ -13,7 +14,7 @@ export function QuickApplyButton({id,source,lang}:{id:number;source:string;lang:
   const job=status?.lastJob?.projectId===id?status.lastJob:null
   const assistant=status?.assistant
   const active=pending||!!assistant||!!status?.lastJob&&activePhase(status.lastJob.phase)
-  if(rased.platform!=='win32')return null
+  if(!quickApplySupported(rased.platform))return null
   if(!sourceAllowed(source))return null
   const run=async(useAssistant:boolean):Promise<void>=>{
     if(locked.current)return

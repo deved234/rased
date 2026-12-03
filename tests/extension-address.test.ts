@@ -1,0 +1,112 @@
+import { createHash } from 'node:crypto'
+import { promises as fs } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, posix } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { bridgeAddress, defaultNativeHostsDir, hostBinaryName, validBridgeConfig } from '../src/main/extension/address.js'
+import { ExtensionSetup } from '../src/main/extension/setup.js'
+import { EXTENSION_ID, HOST_NAME } from '../src/shared/extension/identity.js'
+import { quickApplySupported } from '../src/shared/quickApply.js'
+
+const root = '/home/user/rased'
+const id = createHash('sha256').update(root).digest('hex').slice(0, 24)
+const socketName = 'rased-extension-' + id + '.sock'
+const windowsPipe = '\\\\.\\pipe\\rased-extension-' + id
+const token = 'c'.repeat(64)
+
+describe('Quick Apply transport address', () => {
+  it('preserves the Windows named pipe', () => {
+    expect(bridgeAddress(root, 'win32', {}, 701, '/tmp')).toBe(windowsPipe)
+  })
+
+  it('uses XDG_RUNTIME_DIR only when it is absolute and on Linux', () => {
+    expect(bridgeAddress(root, 'linux', { XDG_RUNTIME_DIR: '/run/user/701' }, 701, '/tmp')).toBe('/run/user/701/rased/' + socketName)
+    expect(bridgeAddress(root, 'linux', { XDG_RUNTIME_DIR: 'relative' }, 701, '/tmp')).toBe(root + '/run/' + socketName)
+    expect(bridgeAddress(root, 'darwin', { XDG_RUNTIME_DIR: '/ignored' }, 701, '/tmp')).toBe(root + '/run/' + socketName)
+  })
+
+  it('falls back when the UTF-8 length exceeds 100 bytes', () => {
+    const short = '/' + 'a'.repeat(100 - '/run/'.length - socketName.length - 1)
+    const long = short.replace('a', 'é')
+    const fallback = bridgeAddress(long, 'darwin', {}, 701, '/custom-temp')
+    expect(Buffer.byteLength(bridgeAddress(short, 'darwin', {}, 701, '/custom-temp'))).toBe(100)
+    expect(posix.dirname(fallback)).toBe('/custom-temp/rased-701')
+    expect(posix.basename(fallback)).toMatch(/^rased-extension-[0-9a-f]{24}\.sock$/)
+    expect(bridgeAddress(long, 'darwin', {}, 701, '/' + 't'.repeat(100))).toBe('/tmp/rased-701/' + posix.basename(fallback))
+  })
+
+  it('chooses only Google Chrome user registration directories', () => {
+    expect(defaultNativeHostsDir('darwin', { XDG_CONFIG_HOME: '/ignored' }, '/Users/user')).toBe('/Users/user/Library/Application Support/Google/Chrome/NativeMessagingHosts')
+    expect(defaultNativeHostsDir('linux', {}, '/home/user')).toBe('/home/user/.config/google-chrome/NativeMessagingHosts')
+    expect(defaultNativeHostsDir('linux', { XDG_CONFIG_HOME: '/config' }, '/home/user')).toBe('/config/google-chrome/NativeMessagingHosts')
+    expect(defaultNativeHostsDir('linux', { XDG_CONFIG_HOME: 'relative' }, '/home/user')).toBe('/home/user/.config/google-chrome/NativeMessagingHosts')
+    expect(hostBinaryName('win32')).toBe('rased-chrome-host.exe')
+    expect(quickApplySupported('win32')).toBe(true)
+    expect(quickApplySupported('darwin')).toBe(true)
+    expect(quickApplySupported('linux')).toBe(true)
+    expect(quickApplySupported('freebsd')).toBe(false)
+  })
+})
+
+describe('standalone native host configuration', () => {
+  const socket = '/tmp/' + socketName
+
+  it('accepts the Windows pipe on Windows only', () => {
+    expect(validBridgeConfig({ pipe: windowsPipe, token }, 'win32')).toBe(true)
+    expect(validBridgeConfig({ pipe: socket, token }, 'win32')).toBe(false)
+    expect(validBridgeConfig({ pipe: '\\\\.\\pipe\\unrelated', token }, 'win32')).toBe(false)
+  })
+
+  it.each(['darwin', 'linux'] as const)('requires a canonical RASED socket path and token on %s', platform => {
+    expect(validBridgeConfig({ pipe: socket, token }, platform)).toBe(true)
+    for (const pipe of [windowsPipe, socketName, '/tmp/../tmp/' + socketName, '/tmp/./' + socketName, '/tmp/wrong.sock', socket + '/', socket + '\0', socket.replace('.sock', '.SOCK')]) {
+      expect(validBridgeConfig({ pipe, token }, platform), JSON.stringify(pipe)).toBe(false)
+    }
+    expect(validBridgeConfig({ pipe: socket, token: 'short' }, platform)).toBe(false)
+  })
+})
+
+it.each(['darwin', 'linux'] as const)('registers and removes only its own Chrome manifest on %s', async platform => {
+  const temp = await fs.mkdtemp(join(tmpdir(), 'rased-extension-setup-'))
+  try {
+    const assets = join(temp, 'assets'), bridgeAssets = join(assets, 'chrome-bridge'), extensionAssets = join(assets, 'chrome-extension')
+    const profile = join(temp, 'app'), hostsDir = join(temp, 'chrome', 'NativeMessagingHosts')
+    const host = 'synthetic native host', sha256 = createHash('sha256').update(host).digest('hex')
+    await fs.mkdir(bridgeAssets, { recursive: true })
+    await fs.mkdir(extensionAssets, { recursive: true })
+    await fs.writeFile(join(bridgeAssets, 'rased-chrome-host'), host)
+    await fs.writeFile(join(bridgeAssets, 'metadata.json'), JSON.stringify({ sha256 }))
+    for (const name of ['NODE-LICENSE.txt', 'POSTJECT-LICENSE.txt']) await fs.writeFile(join(bridgeAssets, name), 'Fixture')
+    await fs.writeFile(join(extensionAssets, 'metadata.json'), '{}')
+    await fs.writeFile(join(extensionAssets, 'manifest.json'), '{}')
+
+    const pipe = '/tmp/' + socketName
+    const setup = new ExtensionSetup(profile, assets, pipe, token, HOST_NAME, hostsDir, platform)
+    const manifestFile = join(hostsDir, HOST_NAME + '.json')
+    const otherManifest = join(hostsDir, 'test.other.json')
+    const executable = join(setup.hostFolder, 'rased-chrome-host')
+    await setup.prepare()
+    expect(await fs.readFile(executable, 'utf8')).toBe(host)
+    if (process.platform !== 'win32') expect((await fs.stat(executable)).mode & 0o777).toBe(0o755)
+    expect(JSON.parse(await fs.readFile(join(setup.hostFolder, 'host-config.json'), 'utf8'))).toEqual({ pipe, token })
+    expect(JSON.parse(await fs.readFile(manifestFile, 'utf8'))).toMatchObject({
+      name: HOST_NAME, path: executable, type: 'stdio', allowed_origins: ['chrome-extension://' + EXTENSION_ID + '/']
+    })
+    await fs.writeFile(otherManifest, '{}')
+    const restarted = new ExtensionSetup(profile, assets, pipe, token, HOST_NAME, hostsDir, platform)
+    await restarted.inspect()
+    expect(restarted).toMatchObject({ installed: true, registered: true })
+    await restarted.unregister()
+    await expect(fs.stat(manifestFile)).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(await fs.readFile(otherManifest, 'utf8')).toBe('{}')
+
+    const foreign = JSON.stringify({ path: join(temp, 'foreign-host') })
+    await fs.writeFile(manifestFile, foreign)
+    await restarted.inspect()
+    expect(restarted.registered).toBe(false)
+    await restarted.unregister()
+    expect(await fs.readFile(manifestFile, 'utf8')).toBe(foreign)
+  } finally {
+    await fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  }
+})

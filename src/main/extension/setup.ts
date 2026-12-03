@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { EXTENSION_ID, HOST_NAME } from '../../shared/extension/identity.js'
+import { defaultNativeHostsDir, hostBinaryName } from './address.js'
 import { protectExtensionDirectory } from './protect.js'
 const exec=promisify(execFile)
 export class ExtensionSetup {
@@ -12,7 +13,19 @@ export class ExtensionSetup {
   error:string|undefined
   readonly folder:string
   readonly hostFolder:string
-  constructor(readonly root:string,readonly assets:string,readonly pipe:string,readonly token:string,readonly hostName=HOST_NAME) {this.folder=join(root,'extension');this.hostFolder=join(root,'bridge')}
+  constructor(readonly root:string,readonly assets:string,readonly pipe:string,readonly token:string,readonly hostName=HOST_NAME,readonly nativeHostsDir?:string,readonly platform:NodeJS.Platform=process.platform) {this.folder=join(root,'extension');this.hostFolder=join(root,'bridge')}
+  private hostsDir():string|null {return this.nativeHostsDir??defaultNativeHostsDir(this.platform)}
+  private manifestFile():string|null {const dir=this.hostsDir();return dir?join(dir,`${this.hostName}.json`):null}
+  private targetPath():string {return join(this.hostFolder,hostBinaryName(this.platform))}
+  private async isOwnManifest():Promise<boolean> {
+    const file=this.manifestFile()
+    if(!file)return false
+    try{
+      if(!(await fs.lstat(file)).isFile())return false
+      const parsed=JSON.parse(await fs.readFile(file,'utf8')) as unknown
+      return !!parsed&&typeof parsed==='object'&&!Array.isArray(parsed)&&(parsed as {path?:unknown}).path===resolve(this.targetPath())
+    }catch{return false}
+  }
   async prepare():Promise<void> {
     this.error=undefined
     try {
@@ -21,14 +34,16 @@ export class ExtensionSetup {
         const dir=join(this.root,name)
         try{if((await fs.lstat(dir)).isSymbolicLink())throw Error('unsafe-setup-path')}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e}
       }
+      const binName=hostBinaryName(this.platform)
       const metadata=JSON.parse(await fs.readFile(join(this.assets,'chrome-bridge','metadata.json'),'utf8')) as {sha256:string}
-      const exe=await fs.readFile(join(this.assets,'chrome-bridge','rased-chrome-host.exe'))
+      const exe=await fs.readFile(join(this.assets,'chrome-bridge',binName))
       if(createHash('sha256').update(exe).digest('hex')!==metadata.sha256)throw Error('host-integrity-failed')
       await fs.mkdir(this.hostFolder,{recursive:true})
       // Replacing an active executable may be refused: stop that bridge first from the broker.
-      const target=join(this.hostFolder,'rased-chrome-host.exe')
+      const target=this.targetPath()
       const same=await fs.readFile(target).then(b=>createHash('sha256').update(b).digest('hex')===metadata.sha256,()=>false)
       if(!same)await fs.writeFile(target,exe)
+      if(this.platform!=='win32')await fs.chmod(target,0o755)
       for(const name of ['NODE-LICENSE.txt','POSTJECT-LICENSE.txt'])await fs.copyFile(join(this.assets,'chrome-bridge',name),join(this.hostFolder,name))
       await fs.writeFile(join(this.hostFolder,'host-config.json'),JSON.stringify({pipe:this.pipe,token:this.token}))
       const current=await fs.readFile(join(this.folder,'metadata.json'),'utf8').catch(()=>null)
@@ -41,19 +56,40 @@ export class ExtensionSetup {
         if(await fs.stat(this.folder).catch(()=>null))await fs.rename(this.folder,backup)
         try{await fs.rename(staging,this.folder)}catch(e){await fs.rename(backup,this.folder).catch(()=>undefined);throw e}
       }
-      const manifest=join(this.hostFolder,'native-host.json')
-      await fs.writeFile(manifest,JSON.stringify({name:this.hostName,description:'RASED local quick apply bridge',path:resolve(target),type:'stdio',allowed_origins:[`chrome-extension://${EXTENSION_ID}/`]}))
-      await exec('reg.exe',['add',`HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${this.hostName}`,'/ve','/t','REG_SZ','/d',resolve(manifest),'/f'],{windowsHide:true})
+      const manifestBody=JSON.stringify({name:this.hostName,description:'RASED local quick apply bridge',path:resolve(target),type:'stdio',allowed_origins:[`chrome-extension://${EXTENSION_ID}/`]})
+      if(this.platform==='win32'){
+        const manifest=join(this.hostFolder,'native-host.json')
+        await fs.writeFile(manifest,manifestBody)
+        await exec('reg.exe',['add',`HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${this.hostName}`,'/ve','/t','REG_SZ','/d',resolve(manifest),'/f'],{windowsHide:true})
+      }else{
+        const hostsDir=this.hostsDir(),manifestFile=this.manifestFile()
+        if(!hostsDir||!manifestFile)throw Error('unsupported-platform')
+        await fs.mkdir(hostsDir,{recursive:true})
+        try{if(!(await fs.lstat(manifestFile)).isFile())throw Error('unsafe-setup-path')}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e}
+        await fs.writeFile(manifestFile,manifestBody)
+      }
       this.registered=true;this.installed=true
     }catch(e){this.error=e instanceof Error?e.message:'setup-failed';throw Error('setup-failed',{cause:e})}
   }
   async inspect():Promise<void> {
     this.installed=!!await fs.stat(join(this.folder,'manifest.json')).catch(()=>null)
-    try{const result=await exec('reg.exe',['query',`HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${this.hostName}`,'/ve'],{windowsHide:true});this.registered=result.stdout.includes(join(this.hostFolder,'native-host.json'))}catch{this.registered=false}
+    if(this.platform==='win32'){
+      try{const result=await exec('reg.exe',['query',`HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${this.hostName}`,'/ve'],{windowsHide:true});this.registered=result.stdout.includes(join(this.hostFolder,'native-host.json'))}catch{this.registered=false}
+    }else{
+      this.registered=await this.isOwnManifest()
+    }
   }
   async unregister():Promise<void> {
-    if(!this.registered)return
-    await exec('reg.exe',['delete',`HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${this.hostName}`,'/f'],{windowsHide:true})
+    if(this.platform==='win32'){
+      if(!this.registered)return
+      await exec('reg.exe',['delete',`HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${this.hostName}`,'/f'],{windowsHide:true})
+      this.registered=false
+      return
+    }
+    const file=this.manifestFile()
+    if(file&&await this.isOwnManifest()){
+      await fs.unlink(file).catch(e=>{if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e})
+    }
     this.registered=false
   }
 }

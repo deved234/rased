@@ -1,8 +1,9 @@
 import {afterEach,it,expect,vi} from 'vitest'
 import {createConnection,type Socket} from 'node:net'
-import {mkdtempSync,rmSync} from 'node:fs'
+import {existsSync,lstatSync,mkdirSync,mkdtempSync,readFileSync,rmdirSync,rmSync,writeFileSync} from 'node:fs'
+import {spawnSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {dirname,join} from 'node:path'
 import {openDatabase,type Db} from '../src/storage/db.js'
 import {applyMigrations} from '../src/storage/migrations.js'
 import {ExtensionBroker} from '../src/main/extension/broker.js'
@@ -31,7 +32,40 @@ const connect=async(broker:ExtensionBroker,token:string,id:string,sockets:Socket
   socket.write(encodeFrame({type:'pair-request'}));await wait(()=>broker.status().pairing.some(p=>p.id===id))
   const code=broker.status().pairing.find(p=>p.id===id)!.code;expect(broker.approve(id,code,id.slice(0,3))).toBe(true);return {socket,messages}
 }
-it.skipIf(process.platform!=='win32')('default profile supplies quick preparation; empty templates reject notifications without launching and permit drafts',async()=>{
+it.skipIf(process.platform==='win32')('reclaims stale sockets, rejects live or non-socket paths, and removes its socket on dispose',async()=>{
+  const root=tempRoot('rased-broker-socket-'),db=tempDb(root)
+  const createBroker=()=>{
+    const broker=new ExtensionBroker(db,join(root,'link'),root,defaultSettings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit',join(root,'chrome'))
+    brokers.push(broker)
+    return broker
+  }
+  const broker=createBroker(),path=broker.setup.pipe,dir=dirname(path)
+  mkdirSync(dir,{recursive:true,mode:0o700})
+  try{
+    writeFileSync(path,'foreign file')
+    await expect(broker.start()).rejects.toThrow('unsafe-socket-path')
+    expect(readFileSync(path,'utf8')).toBe('foreign file')
+    rmSync(path)
+
+    const stale=spawnSync(process.execPath,['-e','require("node:net").createServer().listen(process.argv[1],()=>process.exit(0))',path],{timeout:3000})
+    expect(stale.status).toBe(0)
+    expect(lstatSync(path).isSocket()).toBe(true)
+    await broker.start()
+    expect(lstatSync(path).mode&0o777).toBe(0o600)
+    expect(lstatSync(dir).mode&0o777).toBe(0o700)
+    const other=createBroker()
+    await expect(other.start()).rejects.toThrow('bridge-already-running')
+    other.dispose()
+    expect(lstatSync(path).isSocket()).toBe(true)
+    broker.dispose()
+    expect(existsSync(path)).toBe(false)
+  }finally{
+    broker.dispose()
+    rmSync(path,{force:true})
+    try{rmdirSync(dir)}catch{ /* shared or already removed */ }
+  }
+})
+it('default profile supplies quick preparation; empty templates reject notifications without launching and permit drafts',async()=>{
   const root=tempRoot('rased-broker-profiles-'),db=tempDb(root),sockets:Socket[]=[]
   let settings=defaultSettings()
   settings.quickApply={enabled:true,template:'',budgetPositionPercent:50,extraDays:1}
@@ -79,7 +113,7 @@ it.skipIf(process.platform!=='win32')('default profile supplies quick preparatio
     expect((peer.messages.filter(m=>m.type==='prepare').at(-1)!.settings as {template:string}).template).toBe('Saved draft with no default template')
   }finally{broker.dispose();for(const socket of sockets)socket.destroy();db.close()}
 })
-it.skipIf(process.platform!=='win32')('authenticates, isolates selected clients, ignores wrong-owner results, and cancels without accepting late results',async()=>{
+it('authenticates, isolates selected clients, ignores wrong-owner results, and cancels without accepting late results',async()=>{
   const root=tempRoot('rased-broker-unit-'),db=tempDb(root),settings=defaultSettings(),sockets:Socket[]=[]
   settings.quickApply={enabled:true,template:'Private template',budgetPositionPercent:50,extraDays:1}
   const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit');brokers.push(broker)
@@ -99,7 +133,7 @@ it.skipIf(process.platform!=='win32')('authenticates, isolates selected clients,
   }finally{broker.dispose();for(const socket of sockets)socket.destroy();db.close()}
 })
 
-it.skipIf(process.platform!=='win32')('draft mode sends the saved text and settings',async()=>{
+it('draft mode sends the saved text and settings',async()=>{
   const root=tempRoot('rased-broker-quick-opts-'),db=tempDb(root)
   applyMigrations(db)
   const settings=defaultSettings()
@@ -127,7 +161,7 @@ it.skipIf(process.platform!=='win32')('draft mode sends the saved text and setti
   }finally{broker.dispose();for(const socket of sockets)socket.destroy();db.close()}
 })
 
-it.skipIf(process.platform!=='win32')('edited draft after editor save -> text-changed',async()=>{
+it('edited draft after editor save -> text-changed',async()=>{
   const root=tempRoot('rased-broker-text-changed-'),db=tempDb(root)
   applyMigrations(db)
   const settings=defaultSettings()
@@ -148,7 +182,7 @@ it.skipIf(process.platform!=='win32')('edited draft after editor save -> text-ch
   }finally{broker.dispose();for(const socket of sockets)socket.destroy();db.close()}
 })
 
-it.skipIf(process.platform!=='win32')('deleted draft -> text-missing',async()=>{
+it('deleted draft -> text-missing',async()=>{
   const root=tempRoot('rased-broker-text-missing-'),db=tempDb(root)
   applyMigrations(db)
   const settings=defaultSettings()
@@ -166,7 +200,7 @@ it.skipIf(process.platform!=='win32')('deleted draft -> text-missing',async()=>{
   }finally{broker.dispose();for(const socket of sockets)socket.destroy();db.close()}
 })
 
-it.skipIf(process.platform!=='win32')('draft too long -> text-too-long',async()=>{
+it('draft too long -> text-too-long',async()=>{
   const root=tempRoot('rased-broker-text-too-long-'),db=tempDb(root)
   applyMigrations(db)
   const settings=defaultSettings()
@@ -186,7 +220,7 @@ it.skipIf(process.platform!=='win32')('draft too long -> text-too-long',async()=
   }finally{broker.dispose();for(const socket of sockets)socket.destroy();db.close()}
 })
 
-it.skipIf(process.platform!=='win32')('PrepareJob above the frame limit is rejected by the broker',async()=>{
+it('PrepareJob above the frame limit is rejected by the broker',async()=>{
   const root=tempRoot('rased-broker-frame-large-'),db=tempDb(root)
   applyMigrations(db)
   const settings=defaultSettings()
@@ -226,7 +260,7 @@ it.skipIf(process.platform!=='win32')('PrepareJob above the frame limit is rejec
   }finally{broker.dispose();for(const socket of sockets)socket.destroy();db.close()}
 })
 
-it.skipIf(process.platform!=='win32')('quick without options sends generic template',async()=>{
+it('quick without options sends generic template',async()=>{
   const root=tempRoot('rased-broker-no-opts-'),db=tempDb(root)
   applyMigrations(db)
   const settings=defaultSettings()
@@ -249,7 +283,7 @@ it.skipIf(process.platform!=='win32')('quick without options sends generic templ
   }finally{broker.dispose();for(const socket of sockets)socket.destroy();db.close()}
 })
 
-it.skipIf(process.platform!=='win32')('second quick while job active -> busy',async()=>{
+it('second quick while job active -> busy',async()=>{
   const root=tempRoot('rased-broker-busy-'),db=tempDb(root)
   applyMigrations(db)
   const settings=defaultSettings()

@@ -1,13 +1,14 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
-import { createServer, type Server, type Socket } from 'node:net'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { createConnection, createServer, type Server, type Socket } from 'node:net'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import type { Db } from '../../storage/db.js'
 import { getSettingRaw, setSettingRaw } from '../../storage/repositories.js'
 import { claimExtensionTicket, issueExtensionTicket, storedExtensionTicket, updateExtensionJob } from '../../storage/extensionJobs.js'
 import { getProjectById } from '../../storage/repositories.js'
 import { EXTENSION_VERSION, PROTOCOL_VERSION, nonce, secret, record, phases, sourceAllowed, projectDestination, type ExtensionStatus, type PrepareJob, type JobPhase } from '../../shared/extension/protocol.js'
 import type { AppSettings } from '../../shared/types.js'
+import { bridgeAddress } from './address.js'
 import { FrameReader, encodeFrame } from './framing.js'
 import { ExtensionSetup } from './setup.js'
 import { protectExtensionDirectory } from './protect.js'
@@ -18,6 +19,29 @@ interface Paired { id:string; label:string; hash:string; version:string }
 interface Peer { socket:Socket; id?:string; approved:boolean }
 const hash=(v:string)=>createHash('sha256').update(v).digest('hex')
 const equal=(a:string,b:string)=>a.length===b.length && timingSafeEqual(Buffer.from(a),Buffer.from(b))
+async function prepareUnixSocket(socketPath:string):Promise<void> {
+  const dir=dirname(socketPath),uid=process.getuid?.()??0
+  mkdirSync(dir,{recursive:true,mode:0o700})
+  const dirStat=lstatSync(dir)
+  if(dirStat.isSymbolicLink()||!dirStat.isDirectory()||dirStat.uid!==uid)throw Error('unsafe-socket-dir')
+  chmodSync(dir,0o700)
+  let existing:ReturnType<typeof lstatSync>|null=null
+  try{existing=lstatSync(socketPath)}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e}
+  if(!existing)return
+  if(!existing.isSocket())throw Error('unsafe-socket-path')
+  const alive=await new Promise<boolean>((resolve,reject)=>{
+    const probe=createConnection(socketPath)
+    const timer=setTimeout(()=>{probe.destroy();resolve(true)},1000)
+    probe.once('connect',()=>{clearTimeout(timer);probe.destroy();resolve(true)})
+    probe.once('error',(err:NodeJS.ErrnoException)=>{clearTimeout(timer);probe.destroy();if(err.code==='ECONNREFUSED'||err.code==='ENOENT')resolve(false);else reject(err)})
+  })
+  if(alive)throw Error('bridge-already-running')
+  try{
+    const current=lstatSync(socketPath)
+    if(!current.isSocket()||current.dev!==existing.dev||current.ino!==existing.ino)throw Error('unsafe-socket-path')
+    unlinkSync(socketPath)
+  }catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e}
+}
 export class ExtensionBroker {
   readonly setup:ExtensionSetup
   private server:Server|null=null
@@ -31,13 +55,13 @@ export class ExtensionBroker {
   private closed=false
   private expiryTimer:NodeJS.Timeout|null=null
   protocolReady=false
-  constructor(private db:Db,root:string,assets:string,private settings:()=>AppSettings,private changed:()=>void,private launch:()=>Promise<void>,hostName?:string) {
+  constructor(private db:Db,root:string,assets:string,private settings:()=>AppSettings,private changed:()=>void,private launch:()=>Promise<void>,hostName?:string,nativeHostsDir?:string) {
     protectExtensionDirectory(root)
     const tokenFile=join(root,'bridge-token')
     let token=existsSync(tokenFile)?readFileSync(tokenFile,'utf8'):''
     if(!secret(token)){token=randomBytes(32).toString('hex');writeFileSync(tokenFile,token)}
-    const pipe=`\\\\.\\pipe\\rased-extension-${hash(root).slice(0,24)}`
-    this.setup=new ExtensionSetup(root,assets,pipe,token,hostName)
+    const pipe=bridgeAddress(root)
+    this.setup=new ExtensionSetup(root,assets,pipe,token,hostName,nativeHostsDir)
     try{const cfg=JSON.parse(getSettingRaw(db,'extension-pairing')??'{}') as {clients:Paired[];selected:string|null};this.paired=(cfg.clients??[]).filter(p=>nonce(p.id)&&secret(p.hash)&&typeof p.label==='string').slice(0,10);this.selected=this.paired.some(p=>p.id===cfg.selected)?cfg.selected:null}catch{ /* invalid local config */ }
     // Unsent leases can be retried on an explicit click. Uncertain handoffs are
     // cancelled instead of replaying a possibly completed form write.
@@ -46,6 +70,7 @@ export class ExtensionBroker {
   }
   async start():Promise<void> {
     await this.setup.inspect()
+    if(process.platform!=='win32')await prepareUnixSocket(this.setup.pipe)
     this.server=createServer(socket=>{
       if(this.peers.size>=32){socket.destroy();return}
       const peer:Peer={socket,approved:false};this.peers.add(peer)
@@ -60,6 +85,8 @@ export class ExtensionBroker {
       socket.on('close',()=>{clearTimeout(deadline);this.peers.delete(peer);for(const [id,p] of this.pending)if(p.peer===peer)this.pending.delete(id);if(this.job?.sent&&this.job.clientId===peer.id)this.finish('failed','connection-lost');this.changed()})
     })
     await new Promise<void>((resolve,reject)=>{this.server!.once('error',reject);this.server!.listen(this.setup.pipe,resolve)})
+    // Node removes the Unix socket it bound when the server closes.
+    if(process.platform!=='win32')chmodSync(this.setup.pipe,0o600)
     this.server.on('error',()=>{this.setup.error='bridge-unavailable';this.changed()})
     this.expiryTimer=setInterval(()=>{for(const [id,p] of this.pending)if(p.expiresAt<Date.now()){this.pending.delete(id);this.send(p.peer,{type:'pair-expired'});this.changed()}},1000)
     this.expiryTimer.unref()
@@ -192,5 +219,10 @@ export class ExtensionBroker {
     this.job=null;this.changed()
   }
   cancel():void {this.finish('cancelled','user-cancelled')}
-  dispose():void {this.cancel();this.closed=true;if(this.expiryTimer)clearInterval(this.expiryTimer);for(const p of this.peers)p.socket.destroy();this.server?.close()}
+  dispose():void {
+    this.cancel();this.closed=true;if(this.expiryTimer)clearInterval(this.expiryTimer);for(const p of this.peers)p.socket.destroy()
+    const removeSocketDir=this.server?.listening&&process.platform!=='win32'
+    this.server?.close()
+    if(removeSocketDir)try{rmdirSync(dirname(this.setup.pipe))}catch{ /* non-empty or already removed */ }
+  }
 }
