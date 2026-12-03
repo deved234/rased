@@ -12,6 +12,7 @@ export const IPC = {
   extensionStatus: 'rased:extension-status',
   getExtensionStatus: 'rased:get-extension-status',
   extensionAction: 'rased:extension-action',
+  featureUsed: 'rased:feature-used',
   quickApplyProject: 'rased:quick-apply-project',
   quickApplyAssistant: 'rased:quick-apply-assistant',
   cancelQuickAssistant: 'rased:cancel-quick-assistant',

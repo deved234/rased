@@ -18,6 +18,7 @@ const SettingsView = React.lazy(() => import('./views/SettingsView.js').then(mod
 import { useUpdates, UpdateBanner } from './views/UpdatesView.js'
 import { AnalyticsAccess } from './views/AnalyticsAccess.js'
 import { WhatsNewAccess } from './components/WhatsNew.js'
+import { ExtensionWizard } from './components/ExtensionWizard.js'
 
 type Boot = 'loading' | 'slow' | 'error' | 'welcome' | 'ready'
 
@@ -187,7 +188,7 @@ export function App(): React.ReactElement {
   // global Ctrl+K (never inside editable fields)
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (document.querySelector('.app[inert]')) return
+      if (document.querySelector('.app[inert], .extension-wizard[open]')) return
       const target = e.target as HTMLElement
       if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
         if (target.matches('input, textarea, select, [contenteditable]')) return
@@ -330,6 +331,6 @@ export function App(): React.ReactElement {
         )}
         <Statusbar lang={lang} health={health} khamsatHealth={khamsatHealth} nafezlyHealth={nafezlyHealth} kafHealth={kafHealth} settings={settings} />
       </div>
-    </div>}}</WhatsNewAccess></AnalyticsAccess></div>
+    </div>}}</WhatsNewAccess><ExtensionWizard lang={lang} /></AnalyticsAccess></div>
   )
 }

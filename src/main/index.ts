@@ -36,7 +36,7 @@ import {
 import { IPC } from '../shared/channels.js'
 import { TelemetryService, telemetryWorkerEntry } from './telemetry/service.js'
 import { telemetryConfig } from './telemetry/config.js'
-import { ANALYTICS_SUPPORT, UI_SURFACES, deviceContext, durationBucket, quickApplyTelemetryError } from '../shared/telemetry.js'
+import { ANALYTICS_SUPPORT, UI_SURFACES, deviceContext, durationBucket, isRendererFeature, quickApplyTelemetryError } from '../shared/telemetry.js'
 import type { SourceId } from '../shared/sources.js'
 import { repairLegacyDevShortcut, RASED_APP_ID, RASED_DEV_APP_ID, taskbarDetails } from './taskbar.js'
 import { backupError, DataBackupManager, isCorruptDatabaseError, recoverCorruptDatabase, recoverPendingRestore } from './dataBackup.js'
@@ -174,7 +174,7 @@ let quickAssistant:QuickAssistant|null=null
 let extension:ExtensionBroker|null=null
 let extensionReady=false
 const pendingExtensionUrls=new Set<string>()
-function extensionSnapshot():ExtensionStatus{return extension ? {...extension.status(),assistant:quickAssistant?.status()??null} : {installed:false,registered:false,folder:join(app.getPath('userData'),'chrome-link','extension'),extensionVersion:EXTENSION_VERSION,clients:[],pairing:[],selectedId:null,lastJob:null,protocolReady:false,error:'bridge-unavailable'}}
+function extensionSnapshot():ExtensionStatus{return extension ? {...extension.status(),assistant:quickAssistant?.status()??null} : {installed:false,registered:false,extensionSeen:false,folder:join(app.getPath('userData'),'chrome-link','extension'),extensionVersion:EXTENSION_VERSION,clients:[],pairing:[],selectedId:null,lastJob:null,protocolReady:false,error:'bridge-unavailable'}}
 const execChrome=promisify(execFile)
 async function launchChrome(url='about:blank'):Promise<void> {
   // Normal installed Chrome uses its own cookies. No debugging or profile access.
@@ -1978,6 +1978,11 @@ function registerIpc(): void {
   const proposalId = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0
   const proposalNotes = (value: unknown): value is string => typeof value === 'string' && value.length <= 2000
   ipcMain.handle(IPC.getExtensionStatus,event=>mainSender(event)?extensionSnapshot():null)
+  ipcMain.handle(IPC.featureUsed, (event, feature: unknown) => {
+    if (!mainSender(event) || !isRendererFeature(feature)) return { ok: false, error: 'bad-request' }
+    telemetry?.record('feature_used', { feature, outcome: 'success' })
+    return { ok: true }
+  })
   ipcMain.handle(IPC.quickApplyProject,async(event,v)=>{
     if(!mainSender(event))return{ok:false,error:'blocked'}
     if(!proposalId(v?.id)|| (v.mode!==undefined&&!validQuickMode(v.mode)) || (v.expectedText!==undefined&&(v.mode!=='draft'||typeof v.expectedText!=='string'||v.expectedText.length>12000)))return{ok:false,error:'invalid-project'}
@@ -2001,6 +2006,7 @@ function registerIpc(): void {
       if(v.action==='prepare'){await extension.prepare();return {ok:true}}
       if(v.action==='folder'){const error=await shell.openPath(extension.setup.folder);return {ok:!error}}
       if(v.action==='copy-path'){clipboard.writeText(extension.setup.folder);return {ok:true}}
+      if(v.action==='copy-extensions-url'){clipboard.writeText('chrome://extensions');return {ok:true}}
       if(v.action==='chrome-extensions'){await launchChrome('chrome://extensions/');return {ok:true}}
       if(v.action==='cancel'){extension.cancel();return {ok:true}}
       if(v.action==='approve'&&nonce(v.id)&&typeof v.code==='string'&&typeof v.label==='string')return {ok:extension.approve(v.id,v.code,v.label)}

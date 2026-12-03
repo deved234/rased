@@ -2,7 +2,8 @@ import type { ProfileSet, ProfileSetState } from './proposalProfiles.js'
 import type { AboutLink } from './about.js'
 import type { AnalyticsStatus, UiSurface } from './telemetry.js'
 import type { ExtensionStatus } from './extension/protocol.js'
-export type ExtensionAction = { action:'prepare'|'folder'|'copy-path'|'chrome-extensions'|'cancel' } | { action:'approve'; id:string; code:string; label:string } | { action:'select'|'revoke'; id:string }
+import type { RendererFeature } from './telemetry.js'
+export type ExtensionAction = { action:'prepare'|'folder'|'copy-path'|'chrome-extensions'|'copy-extensions-url'|'cancel' } | { action:'approve'; id:string; code:string; label:string } | { action:'select'|'revoke'; id:string }
 import type { UpdateState } from './updates.js'
 import type { ProposalDraft, ProposalPreview, ProposalProfile, ProposalResult } from './proposals.js'
 import type { AiOperationResult, AiProviderId, AiSelection, AiSettings, AiSetup } from './ai.js'
@@ -90,6 +91,7 @@ export interface RasedApi {
   onAnalyticsChanged(cb: (status: AnalyticsStatus) => void): () => void
   getExtensionStatus():Promise<ExtensionStatus>
   extensionAction(action:ExtensionAction):Promise<MutationResult>
+  featureUsed(feature: RendererFeature): Promise<MutationResult>
   quickApplyProject(id:number, mode?:QuickTextSource, expectedText?:string):Promise<QuickApplyResult>
   quickApplyAssistant(id:number):Promise<QuickAssistantResult>
   cancelQuickAssistant(operationId:string):Promise<void>

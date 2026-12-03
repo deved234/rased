@@ -46,6 +46,8 @@ export class ExtensionBroker {
   readonly setup:ExtensionSetup
   private server:Server|null=null
   private peers=new Set<Peer>()
+  private extensionSeen=false
+  private setupWork:Promise<void>|null=null
   private paired:Paired[]=[]
   private selected:string|null=null
   private pending=new Map<string,{peer:Peer;code:string;expiresAt:number}>()
@@ -99,9 +101,15 @@ export class ExtensionBroker {
       if(!nonce(v.clientId)||v.protocol!==PROTOCOL_VERSION||v.version!==EXTENSION_VERSION)throw Error('incompatible-extension')
       if(peer.id&&peer.id!==v.clientId)throw Error('changed-client')
       peer.id=v.clientId
+      this.extensionSeen=true
       const known=this.paired.find(p=>p.id===v.clientId)
       peer.approved=!!(known&&secret(v.token)&&equal(hash(v.token),known.hash))
-      if(peer.approved){for(const other of this.peers)if(other!==peer&&other.id===peer.id)other.socket.destroy();this.send(peer,{type:'connected',language:this.settings().language});this.deliver()}
+      if(peer.approved){
+        for(const other of this.peers)if(other!==peer&&other.id===peer.id)other.socket.destroy()
+        if(known&&known.version!==v.version){known.version=v.version;this.persist()}
+        this.send(peer,{type:'connected',language:this.settings().language})
+        this.deliver()
+      }
       else this.send(peer,{type:'unpaired'})
       this.changed();return
     }
@@ -131,12 +139,22 @@ export class ExtensionBroker {
   select(id:string):boolean {if(!this.paired.some(p=>p.id===id))return false;this.cancel();this.selected=id;this.persist();return true}
   revoke(id:string):boolean {this.cancel();this.paired=this.paired.filter(p=>p.id!==id);for(const p of this.peers)if(p.id===id){this.send(p,{type:'revoked'});p.approved=false}if(this.selected===id)this.selected=null;this.persist();return true}
   available():boolean {return this.setup.installed&&this.setup.registered&&!!this.selected}
-  status():ExtensionStatus {return {installed:this.setup.installed,registered:this.setup.registered,folder:this.setup.folder,extensionVersion:EXTENSION_VERSION,clients:this.paired.map(p=>({id:p.id,label:p.label,version:p.version,selected:p.id===this.selected,connected:[...this.peers].some(x=>x.approved&&x.id===p.id)})),pairing:[...this.pending].map(([id,p])=>({id,code:p.code,expiresAt:p.expiresAt})),selectedId:this.selected,lastJob:this.last,protocolReady:this.protocolReady,error:this.setup.error}}
-  async prepare():Promise<void>{if(this.job)throw Error('busy');await this.setup.prepare();this.changed()}
+  status():ExtensionStatus {
+    const clients=this.paired.map(p=>({id:p.id,label:p.label,version:p.version,selected:p.id===this.selected,connected:[...this.peers].some(x=>x.approved&&x.id===p.id)}))
+    return {installed:this.setup.installed,registered:this.setup.registered,extensionSeen:this.extensionSeen||clients.some(p=>p.connected),folder:this.setup.folder,extensionVersion:EXTENSION_VERSION,clients,pairing:[...this.pending].map(([id,p])=>({id,code:p.code,expiresAt:p.expiresAt})),selectedId:this.selected,lastJob:this.last,protocolReady:this.protocolReady,error:this.setup.error}
+  }
+  async prepare():Promise<void>{
+    if(this.closed||this.job||this.reservation)throw Error('busy')
+    this.setupWork??=this.setup.prepare().finally(()=>{
+      this.setupWork=null
+      if(!this.closed)this.changed()
+    })
+    await this.setupWork
+  }
   ticket(id:number):string|null {return this.available()&&this.settings().quickApply.enabled&&sourceAllowed(getProjectById(this.db,id)?.source)?issueExtensionTicket(this.db,id):null}
   preflight(id:number, owner?:string):QuickApplyResult {
     if(this.closed||!this.available())return {ok:false,error:'not-ready'}
-    if(this.job||(this.reservation!==null&&this.reservation!==owner))return {ok:false,error:'busy'}
+    if(this.setupWork||this.job||(this.reservation!==null&&this.reservation!==owner))return {ok:false,error:'busy'}
     if(!this.settings().quickApply.enabled)return {ok:false,error:'disabled'}
     const project=getProjectById(this.db,id)
     if(!project)return {ok:false,error:'invalid-project'}
@@ -144,14 +162,14 @@ export class ExtensionBroker {
     if(!projectDestination(project.url,project.source,project.externalId))return {ok:false,error:'invalid-project'}
     return {ok:true}
   }
-  reserve(owner:string):boolean {if(this.closed||this.job||this.reservation)return false;this.reservation=owner;return true}
+  reserve(owner:string):boolean {if(this.closed||this.setupWork||this.job||this.reservation)return false;this.reservation=owner;return true}
   release(owner:string):void {if(this.reservation===owner)this.reservation=null}
   ownsJob(owner:string):boolean {return this.job?.owner===owner}
   cancelOwned(owner:string):void {if(this.job?.owner===owner)this.cancel();this.release(owner)}
   async activate(ticket:string, mode:QuickTextSource='template', expectedText?:string, owner?:string):Promise<QuickApplyResult> {
     if(!validQuickMode(mode))return {ok:false,error:'invalid-project'}
     if(this.closed||!this.available())return {ok:false,error:'not-ready'}
-    if(this.job||(this.reservation!==null&&this.reservation!==owner))return {ok:false,error:'busy'}
+    if(this.setupWork||this.job||(this.reservation!==null&&this.reservation!==owner))return {ok:false,error:'busy'}
     if(!this.settings().quickApply.enabled)return {ok:false,error:'disabled'}
     const row=claimExtensionTicket(this.db,ticket)
     if(!row){

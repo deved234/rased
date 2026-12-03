@@ -1,4 +1,5 @@
 import {afterEach,it,expect,vi} from 'vitest'
+import {createHash} from 'node:crypto'
 import {createConnection,type Socket} from 'node:net'
 import {existsSync,lstatSync,mkdirSync,mkdtempSync,readFileSync,rmdirSync,rmSync,writeFileSync} from 'node:fs'
 import {spawnSync} from 'node:child_process'
@@ -32,6 +33,59 @@ const connect=async(broker:ExtensionBroker,token:string,id:string,sockets:Socket
   socket.write(encodeFrame({type:'pair-request'}));await wait(()=>broker.status().pairing.some(p=>p.id===id))
   const code=broker.status().pairing.find(p=>p.id===id)!.code;expect(broker.approve(id,code,id.slice(0,3))).toBe(true);return {socket,messages}
 }
+it('remembers authenticated extension hello messages and updates the paired version after reload',async()=>{
+  const root=tempRoot('rased-broker-seen-'),db=tempDb(root)
+  const id='a'.repeat(32),pairToken='b'.repeat(64),previousVersion='0.0.1'
+  const hash=createHash('sha256').update(pairToken).digest('hex')
+  setSettingRaw(db,'extension-pairing',JSON.stringify({clients:[{id,label:'Chrome',hash,version:previousVersion}],selected:id}))
+  const changed=vi.fn()
+  const broker=new ExtensionBroker(db,join(root,'link'),root,defaultSettings,changed,async()=>undefined,'com.rased.quick_apply_unit')
+  brokers.push(broker)
+  await broker.start()
+  const hello={type:'hello',clientId:id,token:null,version:EXTENSION_VERSION,protocol:PROTOCOL_VERSION}
+  const peer=async()=>{
+    const socket=createConnection(broker.setup.pipe),messages:Record<string,unknown>[]=[]
+    testSockets.push(socket)
+    socket.on('error',()=>undefined)
+    const reader=new FrameReader(v=>messages.push(v as Record<string,unknown>))
+    socket.on('data',b=>reader.push(b))
+    await new Promise<void>(resolve=>socket.once('connect',resolve))
+    return {socket,messages,send:(message:unknown)=>socket.write(encodeFrame(message))}
+  }
+  const rejected=await peer()
+  rejected.send(hello)
+  await wait(()=>rejected.socket.destroyed)
+  expect(broker.status().extensionSeen).toBe(false)
+
+  const incompatible=await peer()
+  incompatible.send({type:'bridge-auth',token:broker.setup.token})
+  await wait(()=>incompatible.messages.some(m=>m.type==='bridge-ready'))
+  expect(broker.status().extensionSeen).toBe(false)
+  incompatible.send({...hello,version:previousVersion})
+  await wait(()=>incompatible.socket.destroyed)
+  expect(broker.status().extensionSeen).toBe(false)
+
+  const unpaired=await peer()
+  unpaired.send({type:'bridge-auth',token:broker.setup.token})
+  await wait(()=>unpaired.messages.some(m=>m.type==='bridge-ready'))
+  changed.mockClear()
+  unpaired.send(hello)
+  await wait(()=>unpaired.messages.some(m=>m.type==='unpaired'))
+  expect(changed).toHaveBeenCalled()
+  expect(broker.status()).toMatchObject({extensionSeen:true,pairing:[],clients:[{connected:false,version:previousVersion}]})
+  changed.mockClear()
+  unpaired.socket.destroy()
+  await wait(()=>changed.mock.calls.length>0)
+  expect(broker.status().extensionSeen).toBe(true)
+
+  const reloaded=await peer()
+  reloaded.send({type:'bridge-auth',token:broker.setup.token})
+  await wait(()=>reloaded.messages.some(m=>m.type==='bridge-ready'))
+  reloaded.send({...hello,token:pairToken})
+  await wait(()=>reloaded.messages.some(m=>m.type==='connected'))
+  expect(broker.status().clients[0]).toMatchObject({connected:true,version:EXTENSION_VERSION})
+  expect(JSON.parse(getSettingRaw(db,'extension-pairing')!).clients[0].version).toBe(EXTENSION_VERSION)
+})
 it.skipIf(process.platform==='win32')('reclaims stale sockets, rejects live or non-socket paths, and removes its socket on dispose',async()=>{
   const root=tempRoot('rased-broker-socket-'),db=tempDb(root)
   const createBroker=()=>{

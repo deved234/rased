@@ -41,6 +41,7 @@ const api: RasedApi = {
   onAnalyticsChanged: cb => sub(IPC.analyticsChanged, cb),
   getExtensionStatus: () => ipcRenderer.invoke(IPC.getExtensionStatus),
   extensionAction: (action) => ipcRenderer.invoke(IPC.extensionAction,action),
+  featureUsed: (feature) => ipcRenderer.invoke(IPC.featureUsed, feature),
   quickApplyProject: (id, mode, expectedText) => ipcRenderer.invoke(IPC.quickApplyProject,{id,mode,expectedText}),
   quickApplyAssistant: (id) => ipcRenderer.invoke(IPC.quickApplyAssistant,{id}),
   cancelQuickAssistant: (operationId) => ipcRenderer.invoke(IPC.cancelQuickAssistant,{operationId}),
