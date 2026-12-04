@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## Unreleased — 0.15.0
+
+- Quick Apply now fills proposal forms on Mostaql and Nafezly in Google Chrome on Windows, Mac and Linux. Review and submit the proposal yourself. On Mac, eligible notifications offer **Prepare draft**. On Linux, use the button on the project card or in its details.
+- A five-step guide helps you install and connect the Chrome extension and reload it after an update when needed.
+- A welcome tour shows where to find common features. Replay it from Settings or About at any time.
+- Updated Privacy and Terms dated 2026-12-04. The analytics disclosure stays `2026-11-27-v6`. New counts show use of the tour and extension setup without recording content.
 
 ## 0.14.0 — 2026-11-28
 

@@ -1,6 +1,6 @@
 # الخصوصية
 
-2026-11-27 · RASED · david atef
+2026-12-04 · RASED · david atef
 
 ## شرط إحصائيات الاستخدام
 
@@ -24,7 +24,7 @@
 
 ## قالب التقديم السريع وإزالة الجلسات القديمة
 
-نص العرض ونسبة السعر والأيام الإضافية محفوظة محليًا، والتصدير الاختياري يحتوي النص. أُزيل المتصفح الداخلي وتسجيل الدخول داخله. عند بدء هذه النسخة يحاول راصد حذف مجلدي جلسات المتصفح الداخلي السابقين فقط وإبطال تذاكر تقديمه القديمة؛ يسجل التشخيص إذا فشل الحذف لإعادة المحاولة عند تشغيل لاحق. لا يحذف جلسات Chrome أو مشاريعك أو إعداداتك. تقرأ إضافة Chrome نموذج المشروع المطلوب في بروفايل تختاره وتعبئه بناءً على قالبك، دون إرسال العرض. يرسل راصد عنوان المشروع ومعرّفه والقالب أو المسودة المحفوظة وإعدادات السعر والمدة إلى الإضافة عبر Native Messaging وملف ربط محلي مستقل. رموز الربط محفوظة في جهازك: الرمز في تخزين الإضافة المحلي وبصمته في قاعدة راصد؛ سر النقل في مجلد محمي للمستخدم. لا تُصدّر مفاتيح الربط مع الإعدادات. الإلغاء لا يزيل تسجيل دخول Chrome. السجل المحلي يتضمن معرّفات حالات التجهيز، دون نص القالب أو كلمات المرور.
+نص العرض ونسبة السعر والأيام الإضافية محفوظة محليًا، والتصدير الاختياري يحتوي النص. أُزيل المتصفح الداخلي وتسجيل الدخول داخله. عند بدء هذه النسخة يحاول راصد حذف مجلدي جلسات المتصفح الداخلي السابقين فقط وإبطال تذاكر تقديمه القديمة؛ يسجل التشخيص إذا فشل الحذف لإعادة المحاولة عند تشغيل لاحق. لا يحذف جلسات Chrome أو مشاريعك أو إعداداتك. تقرأ إضافة Chrome نموذج المشروع المطلوب في بروفايل تختاره وتعبئه بناءً على قالبك، دون إرسال العرض. يرسل راصد عنوان المشروع ومعرّفه والقالب أو المسودة المحفوظة وإعدادات السعر والمدة إلى الإضافة عبر Native Messaging وملف ربط محلي مستقل. على Windows يسجّل راصد برنامجه المساعد لدى Chrome في سجلّ المستخدم، وعلى Mac وLinux يضع ملفًا صغيرًا في مجلد إعدادات Chrome، وعند إزالة هذا التسجيل لا يحذف إلا الإدخال الخاص به. رموز الربط محفوظة في جهازك: الرمز في تخزين الإضافة المحلي وبصمته في قاعدة راصد؛ سر النقل في مجلد محمي للمستخدم. لا تُصدّر مفاتيح الربط مع الإعدادات. الإلغاء لا يزيل تسجيل دخول Chrome. السجل المحلي يتضمن معرّفات حالات التجهيز، دون نص القالب أو كلمات المرور.
 
 ## ما يبقى على جهازك
 
@@ -70,7 +70,7 @@
 
 # Privacy
 
-2026-11-27 · RASED · david atef
+2026-12-04 · RASED · david atef
 
 ## Required usage analytics acceptance
 
@@ -94,7 +94,7 @@ When you press Watch on a Mostaql, Nafezly or KAF project, or choose Submitted w
 
 ## Template and retired browser sessions
 
-Your template, budget position and extra days remain local; optional settings exports include the text. Embedded browsing and sign-in have been removed. On startup this build attempts to delete only the two retired embedded-browser profiles and invalidate their activation tickets. Cleanup failures are diagnosed and retried on a later launch. It does not delete Chrome sessions, projects or settings. The Chrome extension reads and fills the requested project form in your selected profile without submitting it. RASED sends the project URL/ID, template or saved draft and price/duration settings through Native Messaging and a standalone local helper. Pairing tokens stay on your device: the extension stores its token locally, RASED stores its hash, and a transport secret lives in a user-protected directory. Settings exports exclude pairing keys. Unpairing does not remove Chrome sign-ins. Local preparation history contains state identifiers, never passwords or proposal text.
+Your template, budget position and extra days remain local; optional settings exports include the text. Embedded browsing and sign-in have been removed. On startup this build attempts to delete only the two retired embedded-browser profiles and invalidate their activation tickets. Cleanup failures are diagnosed and retried on a later launch. It does not delete Chrome sessions, projects or settings. The Chrome extension reads and fills the requested project form in your selected profile without submitting it. RASED sends the project URL/ID, template or saved draft and price/duration settings through Native Messaging and a standalone local helper. On Windows, RASED registers its helper with Chrome in your user registry, while on macOS and Linux it puts one small file in Chrome’s settings folder, and removing this registration deletes only RASED’s own entry. Pairing tokens stay on your device: the extension stores its token locally, RASED stores its hash, and a transport secret lives in a user-protected directory. Settings exports exclude pairing keys. Unpairing does not remove Chrome sign-ins. Local preparation history contains state identifiers, never passwords or proposal text.
 
 ## Local data
 

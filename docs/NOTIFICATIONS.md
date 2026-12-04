@@ -2,7 +2,7 @@
 
 The following behavior is available starting with RASED 0.8.1. Notifications created by older versions retain their original activation behavior.
 
-> **macOS and Linux:** RASED uses the normal system notification flow. The Windows foreground activation, persistent ticket/COM relay and browser-focus details below apply to Windows only.
+> On Mac, eligible Mostaql and Nafezly notifications offer **Prepare draft** when Quick Apply is ready. Linux notifications have no buttons. Use Quick Apply on the project card or in its details. The persistent Windows notification behavior described below applies to Windows.
 
 ## Opening a project
 
@@ -12,7 +12,7 @@ Windows foreground activation is handled by Electron's persistent notification a
 
 Source development repairs its own COM launch command after Electron finishes registering it. Windows starts `out/main/developmentRelay.js` with an explicit local configuration containing the source-app path and profile. The relay receives activation without acquiring the application's singleton lock, then hands the ticket to the running source app or starts that app with its absolute path. It never loads Electron's welcome screen or opens a project independently of the validated ticket dispatcher. Restart development after updating this code so the registration can be repaired; existing valid development tickets keep their destinations.
 
-**Quick apply** remains a separate action through the paired Chrome extension, for Mostaql/Nafezly only. Opening a project does not require the extension and never submits an offer.
+**Prepare draft** fills a proposal through the paired Chrome extension for Mostaql and Nafezly. Review and submit the proposal yourself. Clicking the notification itself opens the project in your default browser.
 
 ### Project watch notifications
 
@@ -46,6 +46,8 @@ The Windows adapter reads process executable paths/window handles transiently to
 على macOS وLinux يستخدم راصد إشعارات النظام العادية؛ تفاصيل تفعيل المقدمة وتذاكر Windows ومسار COM أدناه تخص Windows فقط.
 
 اضغط الإشعار أو «عرض المشروع» لفتح الرابط في المتصفح الافتراضي. راصد يطلب إظهار المتصفح عند الضغطة فقط، ويحاول منع فتح تبويب مكرر. التقديم السريع مستقل عن عرض المشروع، ولا يحتاج عرض المشروع إضافة Chrome.
+
+على Mac، يظهر زر «جهّز العرض» في تنبيهات مستقل ونفذلي عندما يكون التقديم السريع جاهزًا. تنبيهات Linux بلا أزرار. استخدم زر التقديم السريع على بطاقة المشروع أو في تفاصيله.
 
 صلاحية الإشعارات الجديدة سبعة أيام. بعد انتهاء الصلاحية افتح المشروع من داخل راصد. لو Windows منع ظهور المتصفح في المقدمة، قد يظل التبويب مفتوحًا في الخلفية؛ لن يكرر راصد فتح الرابط أو يغيّر إعدادات Windows لإجباره على الظهور.
 

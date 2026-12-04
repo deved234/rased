@@ -40,6 +40,20 @@ Six private dashboards are provisioned by `scripts/analytics/dashboards.mjs`: Ov
 
 Quick Apply keeps the historical `failed` outcome for compatibility, but distinguishes `needs_input`, `login_required`, `draft_exists` and `expired` before classifying general errors. These categories are permitted only on Quick Apply events; they are intentional stops, not evidence of a technical defect. All 19 cards in both the existing production and QA dashboards were validated, updated and read back on 20 October. HogQL requires `toDate(toTimeZone(value, 'UTC'))`, a three-argument `dateDiff`, and timezone conversion before `toStartOfHour`. Literal boundary tests included the first day's 00:05 and excluded today's partial day from complete-day windows.
 
+### Extension setup and welcome tour
+
+0.15.0 adds five action names to `feature_used`. The existing disclosure (`2026-11-27-v6`) covers these counts without collecting any content.
+
+| Feature value | What it means |
+| --- | --- |
+| `extension_wizard_opened` | The Chrome extension setup guide opened. |
+| `extension_wizard_completed` | The guide reached its final screen with a paired Chrome profile, including when it was already paired. |
+| `tour_started` | The user chose to start the tour. |
+| `tour_completed` | The user finished the tour or opened extension setup from its last stop. |
+| `tour_dismissed` | The user selected Later or closed the tour early. |
+
+The **Welcome tour and extension setup** card counts participating installations once per action over the last 30 complete UTC days. One installation can appear in several rows. The **Quick Apply by system** card counts preparation results by system and outcome over the same period. A ready draft still needs to be submitted by the user.
+
 ### Project watch events
 
 | Event | Properties and closed values |

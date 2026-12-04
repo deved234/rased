@@ -7,7 +7,7 @@ RASED is a desktop Electron/React/TypeScript app for Windows, macOS and Linux wi
 | `src/main/` | App lifecycle, trusted IPC, polling orchestration, notifications and updates |
 | `src/main/platform/` | Platform adapters for autostart, updater behavior and tray/menu template |
 | `src/main/ai/` | Provider contracts, encrypted keys, catalogs, consent and generation |
-| `src/main/extension/` | Local broker, pairing, native-host setup and job delivery (Windows only) |
+| `src/main/extension/` | Local broker, pairing, native-host setup and job delivery on Windows, macOS and Linux |
 | `src/main/search/` | Bounded isolated SQL reader and on-demand public index builder |
 | `src/preload/` | Restricted typed bridge; no renderer Node access |
 | `src/renderer/` | React views, shared components, RTL/LTR and theme CSS |
@@ -40,7 +40,7 @@ Windows project notifications use Electron's persistent foreground activation ha
 
 AI generation is user initiated, uses one chosen provider and requires a preview/consent fingerprint. The app saves editable drafts and never submits them. [Assistant guide](AI_ASSISTANT.md).
 
-Quick Apply (Windows only in 0.14.0) sends a snapshot to one paired Chrome profile through an authenticated local broker/native host. The content script checks the destination and fills permitted fields, preserving existing drafts. The retired embedded browser is not used. [Extension guide](QUICK_APPLY.md).
+Quick Apply sends a snapshot to one paired Google Chrome profile through an authenticated local broker and native host. Windows uses a named pipe and per-user registration under `HKCU\Software\Google\Chrome\NativeMessagingHosts\<host>`. macOS and Linux use a private Unix socket and a per-user host manifest under `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/` on macOS and `${XDG_CONFIG_HOME:-$HOME/.config}/google-chrome/NativeMessagingHosts/` on Linux. Unregistering targets only the RASED entry. Revoking a pairing removes that profile's access. The content script checks the destination and fills permitted fields, preserving existing drafts. The extension setup wizard checks file preparation, extension connection and pairing, and prompts to reload when the connected extension version differs. [Extension guide](QUICK_APPLY.md).
 
 ## Builds and data
 

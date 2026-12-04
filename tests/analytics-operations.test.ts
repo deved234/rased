@@ -118,14 +118,14 @@ describe('Administrative analytics boundaries', () => {
     await expect(client('https://evil.invalid/')).rejects.toThrow('path')
     expect(() => administrativeClient('670811', 'phc_ingest')).toThrow('private')
   })
-  it('keeps all four dashboards private-production metrics separate from downloads', () => {
+  it('keeps private production metrics separate from downloads', () => {
     const definitions = dashboardDefinitions() as { name: string; insights: { name: string; sql: string }[] }[]
     expect(definitions).toHaveLength(6)
     const devices = definitions.find(d => d.name === 'RASED — Devices & platforms')!
-    expect(devices.insights.map(i => i.name)).toEqual(['Active installations by system (last 7 days)', 'Active installations by processor (last 7 days)', 'macOS versions (last 30 days)', 'Daily active installations by system'])
+    expect(devices.insights.map(i => i.name)).toEqual(['Active installations by system (last 7 days)', 'Active installations by processor (last 7 days)', 'macOS versions (last 30 days)', 'Daily active installations by system', 'Quick Apply by system'])
     // Pre-0.14.0 events only carry windows_family; the system must still be derived, never reported as missing.
     for (const name of ['Active installations by system (last 7 days)', 'Daily active installations by system']) expect(devices.insights.find(i => i.name === name)!.sql).toContain("properties.windows_family = '11', 'windows-11'")
-    for (const i of devices.insights) expect(i.sql).not.toContain('event_count')
+    for (const i of devices.insights.slice(0, 4)) expect(i.sql).not.toContain('event_count')
     for (const d of definitions) for (const i of d.insights) {
       expect(i.sql).toContain('production')
       if (!i.name.startsWith('GitHub') && !i.name.includes('GitHub')) expect(i.sql).toContain("record_type")
@@ -138,6 +138,21 @@ describe('Administrative analytics boundaries', () => {
     const adoption = definitions.flatMap(d => d.insights).find(i => i.name === 'Latest observed version among active installations')!
     expect(adoption.sql).toContain('distinct_id IN (SELECT distinct_id')
     for (const source of ['mostaql', 'khamsat', 'nafezly', 'kaf']) expect(definitions.flatMap(d => d.insights).find(i => i.name === source + ' monitoring')!.sql).toContain(`coalesce(toInt(properties.${source}_success),0)`)
+  })
+  it('counts Quick Apply outcomes and distinct setup and tour installations over complete UTC days', () => {
+    const definitions = dashboardDefinitions() as { name: string; insights: { name: string; sql: string }[] }[]
+    const quickApply = definitions.find(d => d.name === 'RASED — Devices & platforms')!.insights.find(i => i.name === 'Quick Apply by system')!.sql
+    expect(quickApply).toContain('GROUP BY raw.uuid) WHERE')
+    expect(quickApply).toContain('sum(toInt(properties.event_count))')
+    expect(quickApply).toContain('coalesce(properties.os_family, multiIf(properties.windows_family')
+    expect(quickApply).toContain("event='rased.app.quick_apply_result' GROUP BY os,outcome")
+    const tour = definitions.find(d => d.name === 'RASED — Workflows')!.insights.find(i => i.name === 'Welcome tour and extension setup')!.sql
+    expect(tour).toContain('uniqExact(distinct_id) AS installations')
+    expect(tour).toContain("event='rased.app.feature_used' AND properties.feature IN ('extension_wizard_opened','extension_wizard_completed','tour_started','tour_completed','tour_dismissed') GROUP BY feature")
+    for (const sql of [quickApply, tour]) {
+      expect(sql).toContain("BETWEEN toDate(toTimeZone(now(), 'UTC'))-30")
+      expect(sql).toContain("toDate(toTimeZone(timestamp, 'UTC')) < toDate(toTimeZone(now(), 'UTC'))")
+    }
   })
   it('adds a project watch dashboard with deduplicated counters and bucketed adoption', () => {
     const watch = (dashboardDefinitions() as { name: string; insights: { name: string; sql: string }[] }[]).find(d => d.name === 'RASED — Project watch')!
@@ -185,7 +200,7 @@ describe('Administrative analytics boundaries', () => {
   it('deduplicates UUIDs before summing workflow or source counters', () => {
     const cards = dashboardDefinitions().flatMap((d: { insights: { name: string; sql: string }[] }) => d.insights)
     const summed = cards.filter((c: { sql: string }) => c.sql.includes('sum(toInt(properties.event_count))') || c.sql.includes('sum(coalesce(toInt(properties.'))
-    expect(summed).toHaveLength(16)
+    expect(summed).toHaveLength(17)
     for (const card of summed) {
       expect(card.sql).toContain('GROUP BY raw.uuid) WHERE')
       expect(card.sql).toContain('argMax(raw.properties,raw.timestamp) AS properties')
