@@ -9,8 +9,8 @@
 | جهازك | رابط التحميل | طريقة التثبيت |
 |---|---|---|
 | **Windows** | **[⬇️ تحميل لـ Windows](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-Setup-0.15.0.exe)** | افتح الملف واتبع الخطوات |
-| **Mac** (تجريبي) | **[⬇️ تحميل للماك](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-0.15.0-mac.dmg)** | [خطوات التثبيت على الماك](https://github.com/deved234/rased/blob/v0.15.0/docs/INSTALL_MACOS.md) |
-| **Linux** (تجريبي) | **[⬇️ ملف deb لـ Ubuntu وMint](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-0.15.0-linux-amd64.deb)** · [AppImage لباقي الأنظمة](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-0.15.0-linux-x86_64.AppImage) | [خطوات التثبيت على Linux](https://github.com/deved234/rased/blob/v0.15.0/docs/INSTALL_LINUX.md) |
+| **Mac** | **[⬇️ تحميل للماك](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-0.15.0-mac.dmg)** | [خطوات التثبيت على الماك](https://github.com/deved234/rased/blob/v0.15.0/docs/INSTALL_MACOS.md) |
+| **Linux** | **[⬇️ ملف deb لـ Ubuntu وMint](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-0.15.0-linux-amd64.deb)** · [AppImage لباقي الأنظمة](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-0.15.0-linux-x86_64.AppImage) | [خطوات التثبيت على Linux](https://github.com/deved234/rased/blob/v0.15.0/docs/INSTALL_LINUX.md) |
 
 **عندك راصد بالفعل؟** افتح **الإعدادات ← تحديثات راصد** واضغط «تحميل التحديث». لو كنت بتستخدم التقديم السريع على Windows، هيفضل شغّال بعد التحديث من غير ما تعمل حاجة.
 
@@ -37,7 +37,7 @@
 
 - يعمل التقديم السريع في Google Chrome فقط. تُحمّل الإضافة يدويًا عبر **Load unpacked**. الإضافة غير متاحة في متجر Chrome.
 - على Mac، قد يظهر زر **جهّز العرض** في التنبيه. تنبيهات Linux بلا أزرار، فاستخدم زر التقديم السريع على بطاقة المشروع أو في تفاصيله.
-- نسختا Mac وLinux ما زالتا تجريبيتين. لا تحمل ملفات التثبيت توقيع ناشر معتمد.
+- لا تحمل ملفات التثبيت توقيع ناشر معتمد.
 - تُشغّل الاختبارات الآلية على Windows وmacOS وUbuntu، وتشمل اختبار الإضافة في متصفح Chromium (الذي يستند إليه Chrome) على الأنظمة الثلاثة.
 
 ---
@@ -51,8 +51,8 @@
 | System | Download | How to install |
 |---|---|---|
 | **Windows** | **[⬇️ Download for Windows](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-Setup-0.15.0.exe)** | Open the file and follow the steps |
-| **Mac** (beta) | **[⬇️ Download for Mac](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-0.15.0-mac.dmg)** | [Install on Mac](https://github.com/deved234/rased/blob/v0.15.0/docs/INSTALL_MACOS.md) |
-| **Linux** (beta) | **[⬇️ deb for Ubuntu and Mint](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-0.15.0-linux-amd64.deb)** · [AppImage for other systems](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-0.15.0-linux-x86_64.AppImage) | [Install on Linux](https://github.com/deved234/rased/blob/v0.15.0/docs/INSTALL_LINUX.md) |
+| **Mac** | **[⬇️ Download for Mac](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-0.15.0-mac.dmg)** | [Install on Mac](https://github.com/deved234/rased/blob/v0.15.0/docs/INSTALL_MACOS.md) |
+| **Linux** | **[⬇️ deb for Ubuntu and Mint](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-0.15.0-linux-amd64.deb)** · [AppImage for other systems](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-0.15.0-linux-x86_64.AppImage) | [Install on Linux](https://github.com/deved234/rased/blob/v0.15.0/docs/INSTALL_LINUX.md) |
 
 **Already using RASED?** Open **Settings → RASED updates** and click "Download update". If you use Quick Apply on Windows, it keeps working after the update with no extra step.
 
@@ -77,7 +77,7 @@ The privacy policy explains how RASED connects the extension on your device. The
 
 - Quick Apply works only in Google Chrome. You install the extension by hand with **Load unpacked**. It is unavailable in the Chrome Web Store.
 - On Mac, eligible notifications offer **Prepare draft**. Linux notifications have no buttons. Use Quick Apply on the project card or in its details.
-- Mac and Linux builds are still in beta. The installers still lack a trusted publisher signature.
+- The installers still lack a trusted publisher signature.
 - Automated checks are configured for Windows, macOS and Ubuntu. They include extension tests in Chromium, the browser Chrome is based on, on all three systems.
 
 [Privacy](../PRIVACY.md) · [Terms](../TERMS.md) · [Quick Apply](QUICK_APPLY.md) · [Updates](UPDATES.md) · [Changelog](../CHANGELOG.md)

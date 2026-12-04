@@ -1,6 +1,6 @@
 # تثبيت راصد على Linux
 
-نسخة Linux **تجريبية**، وتعمل على أجهزة الكمبيوتر العادية (64-bit). لو قابلتك أي مشكلة أو جرّبتها ونجحت، قولنا في [جروب راصد على تليجرام](https://t.me/rased_chat).
+نسخة Linux تعمل على أجهزة الكمبيوتر العادية (64-bit). لو قابلتك أي مشكلة أو جرّبتها ونجحت، قولنا في [جروب راصد على تليجرام](https://t.me/rased_chat).
 
 ## أي ملف أحمّل؟
 
@@ -74,7 +74,7 @@ sudo apt install libfuse2t64
 
 # Installing RASED on Linux
 
-The Linux version is a **beta** for regular 64-bit computers. If something goes wrong, or if it works for you, tell us in the [RASED Telegram group](https://t.me/rased_chat).
+The Linux version runs on regular 64-bit computers. If something goes wrong, or if it works for you, tell us in the [RASED Telegram group](https://t.me/rased_chat).
 
 ## Which file should I download?
 
