@@ -13,7 +13,7 @@ export class ExtensionSetup {
   error:string|undefined
   readonly folder:string
   readonly hostFolder:string
-  constructor(readonly root:string,readonly assets:string,readonly pipe:string,readonly token:string,readonly hostName=HOST_NAME,readonly nativeHostsDir?:string,readonly platform:NodeJS.Platform=process.platform) {this.folder=join(root,'extension');this.hostFolder=join(root,'bridge')}
+  constructor(readonly root:string,readonly assets:string,readonly pipe:string,public token:string,readonly hostName=HOST_NAME,readonly nativeHostsDir?:string,readonly platform:NodeJS.Platform=process.platform) {this.folder=join(root,'extension');this.hostFolder=join(root,'bridge')}
   private hostsDir():string|null {return this.nativeHostsDir??defaultNativeHostsDir(this.platform)}
   private manifestFile():string|null {const dir=this.hostsDir();return dir?join(dir,`${this.hostName}.json`):null}
   private targetPath():string {return join(this.hostFolder,hostBinaryName(this.platform))}
@@ -26,9 +26,21 @@ export class ExtensionSetup {
       return !!parsed&&typeof parsed==='object'&&!Array.isArray(parsed)&&(parsed as {path?:unknown}).path===resolve(this.targetPath())
     }catch{return false}
   }
+  // Replace a file through an exclusive staged copy so links are never followed
+  // and readers never see a partial file.
+  private async writeAtomic(file:string,data:string|Buffer,mode:number):Promise<void> {
+    try{if(!(await fs.lstat(file)).isFile())throw Error('unsafe-setup-path')}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e}
+    const staged=`${file}.${randomBytes(8).toString('hex')}.new`
+    try{await fs.writeFile(staged,data,{flag:'wx',mode});await fs.rename(staged,file)}
+    catch(e){await fs.rm(staged,{force:true}).catch(()=>undefined);throw e}
+  }
+  private configBody():string {return JSON.stringify({pipe:this.pipe,token:this.token})}
+  private async writeConfig():Promise<void> {await this.writeAtomic(join(this.hostFolder,'host-config.json'),this.configBody(),0o600)}
   // After an app update, Chrome keeps launching the helper copied by an older
   // version. Replace it with the bundled one so the bridge handshake matches.
-  async refreshHost():Promise<'not-registered'|'current'|'updated'> {
+  // The old helper may have sent the transport token in the clear, so a new
+  // token is issued first; the old helper keeps the old, now useless, config.
+  async refreshHost():Promise<'not-registered'|'current'|'repaired'|'updated'> {
     if(!this.registered)return 'not-registered'
     const bridge=join(this.root,'bridge')
     if((await fs.lstat(bridge)).isSymbolicLink())throw Error('unsafe-setup-path')
@@ -37,14 +49,18 @@ export class ExtensionSetup {
     if(createHash('sha256').update(exe).digest('hex')!==metadata.sha256)throw Error('host-integrity-failed')
     const target=this.targetPath()
     const installed=await fs.readFile(target).then(b=>createHash('sha256').update(b).digest('hex'),()=>null)
-    if(installed===metadata.sha256)return 'current'
-    const staged=`${target}.${randomBytes(8).toString('hex')}.new`
-    try{
-      await fs.writeFile(staged,exe,{flag:'wx',mode:0o755})
-      // Windows refuses to replace a helper Chrome is still running; the broker retries.
-      await fs.rename(staged,target)
-    }catch(e){await fs.rm(staged,{force:true}).catch(()=>undefined);throw e}
-    await fs.writeFile(join(this.hostFolder,'host-config.json'),JSON.stringify({pipe:this.pipe,token:this.token}))
+    if(installed===metadata.sha256){
+      const config=await fs.readFile(join(this.hostFolder,'host-config.json'),'utf8').catch(()=>null)
+      if(config===this.configBody())return 'current'
+      await this.writeConfig()
+      return 'repaired'
+    }
+    const token=randomBytes(32).toString('hex')
+    await this.writeAtomic(join(this.root,'bridge-token'),token,0o600)
+    this.token=token
+    // Windows refuses to replace a helper Chrome is still running; the broker retries.
+    await this.writeAtomic(target,exe,0o755)
+    await this.writeConfig()
     return 'updated'
   }
   async prepare():Promise<void> {
@@ -66,7 +82,7 @@ export class ExtensionSetup {
       if(!same)await fs.writeFile(target,exe)
       if(this.platform!=='win32')await fs.chmod(target,0o755)
       for(const name of ['NODE-LICENSE.txt','POSTJECT-LICENSE.txt'])await fs.copyFile(join(this.assets,'chrome-bridge',name),join(this.hostFolder,name))
-      await fs.writeFile(join(this.hostFolder,'host-config.json'),JSON.stringify({pipe:this.pipe,token:this.token}))
+      await this.writeConfig()
       const current=await fs.readFile(join(this.folder,'metadata.json'),'utf8').catch(()=>null)
       const incoming=await fs.readFile(join(this.assets,'chrome-extension','metadata.json'),'utf8')
       if(current!==incoming || !(await fs.stat(join(this.folder,'background.js')).catch(()=>null))) {

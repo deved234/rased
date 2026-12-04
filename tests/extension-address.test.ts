@@ -168,9 +168,29 @@ it.each(['win32', 'linux'] as const)('replaces a helper left by an older version
     setup.registered = true
     expect(await setup.refreshHost()).toBe('updated')
     expect(await fs.readFile(executable, 'utf8')).toBe(host)
-    expect(JSON.parse(await fs.readFile(join(setup.hostFolder, 'host-config.json'), 'utf8'))).toEqual({ pipe, token })
+    // A legacy helper may have leaked the old token, so replacing it issues a new one.
+    expect(setup.token).toMatch(/^[a-f0-9]{64}$/)
+    expect(setup.token).not.toBe(token)
+    expect(await fs.readFile(join(profile, 'bridge-token'), 'utf8')).toBe(setup.token)
+    const config = join(setup.hostFolder, 'host-config.json')
+    expect(JSON.parse(await fs.readFile(config, 'utf8'))).toEqual({ pipe, token: setup.token })
+    const rotated = setup.token
     expect(await setup.refreshHost()).toBe('current')
+    expect(setup.token).toBe(rotated)
     expect((await fs.readdir(setup.hostFolder)).sort()).toEqual([hostBinaryName(platform), 'host-config.json'].sort())
+    // A config left stale by an interrupted update is repaired on the next attempt.
+    await fs.writeFile(config, '{"pipe":"old"')
+    expect(await setup.refreshHost()).toBe('repaired')
+    expect(JSON.parse(await fs.readFile(config, 'utf8'))).toEqual({ pipe, token: rotated })
+    // The config is never written through a link.
+    await fs.rm(config)
+    const outside = join(temp, 'outside.txt')
+    await fs.writeFile(outside, 'keep')
+    await fs.symlink(process.platform === 'win32' ? bridgeAssets : outside, config, process.platform === 'win32' ? 'junction' : 'file')
+    await expect(setup.refreshHost()).rejects.toThrow('unsafe-setup-path')
+    expect(await fs.readFile(outside, 'utf8')).toBe('keep')
+    await fs.rm(config, { recursive: false, force: true }).catch(() => fs.rmdir(config))
+    expect(await setup.refreshHost()).toBe('repaired')
     await fs.writeFile(join(bridgeAssets, hostBinaryName(platform)), 'tampered')
     await fs.writeFile(executable, 'legacy native host')
     await expect(setup.refreshHost()).rejects.toThrow('host-integrity-failed')

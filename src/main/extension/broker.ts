@@ -58,6 +58,7 @@ export class ExtensionBroker {
   private closed=false
   private expiryTimer:NodeJS.Timeout|null=null
   private hostRetry:NodeJS.Timeout|null=null
+  private hostWork:Promise<unknown>|null=null
   protocolReady=false
   constructor(private db:Db,root:string,assets:string,private settings:()=>AppSettings,private changed:()=>void,private launch:()=>Promise<void>,hostName?:string,nativeHostsDir?:string) {
     protectExtensionDirectory(root)
@@ -161,6 +162,7 @@ export class ExtensionBroker {
   }
   async prepare():Promise<void>{
     if(this.closed||this.job||this.reservation)throw Error('busy')
+    await this.hostWork?.catch(()=>undefined)
     this.setupWork??=this.setup.prepare().finally(()=>{
       this.setupWork=null
       if(!this.closed)this.changed()
@@ -256,14 +258,15 @@ export class ExtensionBroker {
   private async refreshHost():Promise<void> {
     if(this.hostRetry){clearTimeout(this.hostRetry);this.hostRetry=null}
     if(this.closed)return
-    try{
-      await this.setup.refreshHost()
-      if(this.setup.error==='host-update-pending'){this.setup.error=undefined;this.changed()}
-    }catch{
-      if(this.closed)return
-      this.setup.error='host-update-pending';this.changed()
-      this.hostRetry=setTimeout(()=>void this.refreshHost(),60000);this.hostRetry.unref()
-    }
+    // Never overlap a user-started Prepare; try again shortly instead.
+    const retry=(ms:number)=>{if(this.closed)return;this.hostRetry=setTimeout(()=>void this.refreshHost(),ms);this.hostRetry.unref()}
+    if(this.setupWork){retry(5000);return}
+    let failed=false
+    try{this.hostWork=this.setup.refreshHost();await this.hostWork}catch{failed=true}finally{this.hostWork=null}
+    if(this.closed)return
+    const pending=this.setup.error==='host-update-pending'
+    if(failed){this.setup.error='host-update-pending';retry(60000)}else if(pending)this.setup.error=undefined
+    if(failed!==pending)try{this.changed()}catch{ /* status listeners must not break the bridge */ }
   }
   cancel():void {this.finish('cancelled','user-cancelled')}
   dispose():void {
