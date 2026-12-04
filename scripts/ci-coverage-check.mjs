@@ -14,12 +14,10 @@ const EXCLUDED = {
   'test:update-install': 'real NSIS install/upgrade cycle, run manually'
 }
 
-// Windows-only by design in 0.14.0; these still run in the Windows `electron` job.
+// Windows-specific OS integration; these only run in the Windows `electron` job.
 const WINDOWS_ONLY = {
   'test:startup': 'holds a real Windows WAL file mapping across a crashed writer',
-  'test:notification-activation': 'Windows toast COM activation tickets and duplicate handoffs',
-  'test:quick-apply': 'Quick Apply is Windows-only in this release',
-  'test:extension': 'Quick Apply Chrome bridge uses a Windows named pipe and native host'
+  'test:notification-activation': 'Windows toast COM activation tickets and duplicate handoffs'
 }
 
 const problems = []

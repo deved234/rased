@@ -222,6 +222,7 @@ export function Topbar({
       {showSearch && <input
         ref={searchRef}
         className="input search-top"
+        data-tour="search"
         dir="auto"
         placeholder={t.searchPlaceholder}
         title={t.searchTitle}

@@ -30,6 +30,14 @@ export function selectLatestWhatsNew(currentVersion: string, entries: readonly W
 
 // Newest release first; the owner confirms version and date before publishing.
 export const WHATS_NEW: readonly WhatsNewEntry[] = [{
+  version: '0.15.0',
+  date: '2026-12-04',
+  highlights: [
+    { icon: 'globe', title: { ar: 'التقديم السريع على Mac وLinux', en: 'Quick Apply on Mac and Linux' }, body: { ar: 'يملأ راصد نموذج العرض على مستقل ونفذلي في Google Chrome فقط. راجع العرض وأرسله بنفسك.', en: 'RASED fills in the proposal form on Mostaql and Nafezly in Google Chrome only. Review it and submit it yourself.' } },
+    { icon: 'external', title: { ar: 'تركيب إضافة Chrome خطوة بخطوة', en: 'Step-by-step Chrome setup' }, body: { ar: 'افتح «التقديم السريع» في الإعدادات. يرشدك راصد خلال خمس خطوات ويضع علامة ✓ عند اكتمال الخطوات التي يتحقق منها.', en: 'Open Quick Apply in Settings. RASED walks you through five steps and shows a check mark for the steps it can verify.' } },
+    { icon: 'info', title: { ar: 'جولة تعريفية في راصد', en: 'A welcome tour of RASED' }, body: { ar: 'تعرّف على أماكن البحث والتنبيهات والميزات الأخرى. يمكنك إعادة الجولة من الإعدادات في أي وقت.', en: 'Find your way to search, alerts and other features. Replay the tour from Settings anytime.' } }
+  ]
+}, {
   version: '0.14.0',
   date: '2026-11-28',
   highlights: [

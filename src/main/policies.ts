@@ -1,10 +1,10 @@
-import { sanitizeFilterDefinition, sanitizeSettings, type AppSettings } from '../shared/types.js'
+import { sanitizeFilterDefinition, sanitizeSettings, type AppSettings, type AppSettingsPatch } from '../shared/types.js'
 
 export function notificationsAllowed(settings: AppSettings, now = Date.now(), quitting = false): boolean {
   return !quitting && settings.notificationsEnabled && (!settings.doNotDisturbUntil || Date.parse(settings.doNotDisturbUntil) <= now)
 }
 
-export function mergeSettings(settings: AppSettings, patch: Partial<AppSettings>): AppSettings {
+export function mergeSettings(settings: AppSettings, patch: AppSettingsPatch): AppSettings {
   const merged = { ...patch }
   if (patch.quickApply) merged.quickApply = { ...patch.quickApply, template: settings.quickApply.template }
   if (patch.ui) merged.ui = { ...settings.ui, ...patch.ui }

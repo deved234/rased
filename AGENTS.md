@@ -46,6 +46,8 @@ Follow neighboring code: two-space indentation, single quotes, and generally no 
 
 Name Vitest files `tests/*.test.ts`. Add focused regression tests for changed behavior, using fixtures and injectable clocks where appropriate. No numeric coverage threshold is configured. Integration tests use fresh temporary profiles; never substitute real user data. Check Arabic RTL, English LTR, keyboard access, and unsaved-note protection for UI changes. Automated OS mocks do not prove real notification clicks. A new `test:*` script must be added to exactly one Windows `electron` group and exactly one macOS/Linux `unix-electron` group in `.github/workflows/ci.yml` (or excluded, or listed as Windows-only, with a reason in `scripts/ci-coverage-check.mjs`); CI fails otherwise.
 
+Tests and scripts must remove their temp dirs; `RASED_KEEP_TEST_PROFILES=1` keeps e2e profiles for debugging.
+
 ## Commit & Pull Request Guidelines
 
 History uses imperative subjects, such as `Prevent Gemini proposal JSON truncation`; Conventional Commit prefixes are not required. Keep changes focused. PRs should describe the problem, behavior, validation, and limitations; link issues and include screenshots for UI changes. Follow `CONTRIBUTING.md`.

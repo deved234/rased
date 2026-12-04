@@ -23,3 +23,4 @@ export type QuickApplyResult = { ok: true } | { ok: false; error: QuickApplyErro
 export type QuickAssistantResult = { ok: true } | { ok: false; error: QuickApplyError | 'consent-required' | 'no-key' | 'generation-failed' | import('./ai.js').AiError }
 export const QUICK_TEXT_MAX = 10000
 export function validQuickMode(value: unknown): value is QuickTextSource { return value === 'template' || value === 'draft' }
+export function quickApplySupported(platform: string): boolean { return platform === 'win32' || platform === 'darwin' || platform === 'linux' }

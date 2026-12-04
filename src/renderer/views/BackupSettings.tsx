@@ -42,7 +42,7 @@ export function BackupSettings({ lang, busy, setBusy }: { lang: Lang; busy: bool
   const counts: [keyof BackupCounts, string][] = [['projects', ar ? 'المشاريع والطلبات' : 'Opportunities'], ['notes', ar ? 'الملاحظات' : 'Notes'], ['drafts', ar ? 'مسودات العروض' : 'Proposal drafts'], ['filters', ar ? 'الفلاتر المحفوظة' : 'Saved filters']]
 
   return <div className="set-group backup-settings" aria-busy={disabled}>
-    <h2>{ar ? 'النسخ الاحتياطي والاستعادة' : 'Backup and restore'}</h2>
+    <h2 data-tour="backups">{ar ? 'النسخ الاحتياطي والاستعادة' : 'Backup and restore'}</h2>
     <p className="desc">{ar ? 'نسخة كاملة للمشاريع والتفاصيل والملاحظات والمسودات والإعدادات والملف المهني. احفظ نسخة خارج قرص الجهاز للحماية من تلفه.' : 'Back up opportunities, details, notes, drafts, settings and your professional profile. Keep a copy off this device to protect against drive failure.'}</p>
     <p className="hint">{ar ? 'الملف غير مشفّر ويحتوي بياناتك الخاصة. مفاتيح API وجلسات المتصفح ورموز ربط الإضافة غير مشمولة. النسخ المحلية الدورية تعمل أثناء تشغيل راصد فقط.' : 'The file is unencrypted and contains private data. API keys, browser sessions and extension pairing tokens are excluded. Scheduled local backups run only while RASED is running.'}</p>
     <div className="row-actions">

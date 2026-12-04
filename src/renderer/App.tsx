@@ -18,6 +18,8 @@ const SettingsView = React.lazy(() => import('./views/SettingsView.js').then(mod
 import { useUpdates, UpdateBanner } from './views/UpdatesView.js'
 import { AnalyticsAccess } from './views/AnalyticsAccess.js'
 import { WhatsNewAccess } from './components/WhatsNew.js'
+import { ExtensionWizard } from './components/ExtensionWizard.js'
+import { WelcomeTourAccess } from './components/WelcomeTour.js'
 
 type Boot = 'loading' | 'slow' | 'error' | 'welcome' | 'ready'
 
@@ -187,7 +189,7 @@ export function App(): React.ReactElement {
   // global Ctrl+K (never inside editable fields)
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (document.querySelector('.app[inert]')) return
+      if (document.querySelector('.app[inert], .extension-wizard[open]')) return
       const target = e.target as HTMLElement
       if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
         if (target.matches('input, textarea, select, [contenteditable]')) return
@@ -226,10 +228,11 @@ export function App(): React.ReactElement {
   }
 
   return (
-    <div className="desktop-shell"><Titlebar lang={lang} /><AnalyticsAccess lang={lang}><WhatsNewAccess settings={settings} patchSettings={patchSettings}>{(openWhatsNew, whatsNewOpen) => {
+    <div className="desktop-shell"><Titlebar lang={lang} /><AnalyticsAccess lang={lang}><WhatsNewAccess settings={settings} patchSettings={patchSettings}>{(openWhatsNew, whatsNewOpen, whatsNewPending) => (
+      <WelcomeTourAccess settings={settings} patchSettings={patchSettings} route={route} whatsNewPending={whatsNewPending || !settingsReady} modalOpen={modalOpen}>{(startTour, tourRunning) => {
       const dismissCommunityInvite = (): void => { void patchSettings({ ui: { ...settings.ui, communityInviteSeen: true } }) }
       const openCommunityInvite = (link: 'telegramChannel' | 'telegramGroup'): void => { dismissCommunityInvite(); void rased.openAboutLink(link) }
-      return <div className="app" inert={whatsNewOpen}>
+      return <div className="app" inert={whatsNewOpen || tourRunning}>
       <Sidebar
         lang={lang}
         route={route}
@@ -240,7 +243,7 @@ export function App(): React.ReactElement {
         onToggleCollapse={() => void patchSettings({ ui: { ...settings.ui, sidebarCollapsed: !settings.ui.sidebarCollapsed } })}
       />
       <div className="main">
-        {!settings.ui.communityInviteSeen && !modalOpen && !whatsNewOpen && <div className="update-banner community-invite-banner" role="region" aria-label={lang === 'ar' ? 'دعوة مجتمع راصد على تليجرام' : 'RASED Telegram community invite'}>
+        {!settings.ui.communityInviteSeen && !modalOpen && !whatsNewOpen && !tourRunning && <div className="update-banner community-invite-banner" role="region" aria-label={lang === 'ar' ? 'دعوة مجتمع راصد على تليجرام' : 'RASED Telegram community invite'}>
           <span>{lang === 'ar' ? 'انضم لمجتمع راصد على تليجرام: أخبار الإصدارات وأسئلة المستخدمين.' : 'Join the RASED community on Telegram: release news and user questions.'}</span>
           <div className="row-actions">
             <button className="btn sm" onClick={() => openCommunityInvite('telegramChannel')}>{lang === 'ar' ? 'القناة' : 'Channel'}</button>
@@ -311,6 +314,7 @@ export function App(): React.ReactElement {
             section={route.section}
             onSection={(s) => go({ name: 'settings', section: s })}
             onWhatsNew={openWhatsNew}
+            onWelcomeTour={startTour}
           /></React.Suspense></ScreenBoundary>
         ) : (
           <ProjectsView key="projects"
@@ -330,6 +334,7 @@ export function App(): React.ReactElement {
         )}
         <Statusbar lang={lang} health={health} khamsatHealth={khamsatHealth} nafezlyHealth={nafezlyHealth} kafHealth={kafHealth} settings={settings} />
       </div>
-    </div>}}</WhatsNewAccess></AnalyticsAccess></div>
+    </div>}}</WelcomeTourAccess>
+    )}</WhatsNewAccess><ExtensionWizard lang={lang} /></AnalyticsAccess></div>
   )
 }

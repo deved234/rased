@@ -190,6 +190,8 @@ export interface SavedFilter {
   updatedAt: string
 }
 
+export type AppSettingsPatch = Omit<Partial<AppSettings>, 'ui'> & { ui?: Partial<UiPreferences> }
+
 export interface UiPreferences {
   theme: 'dark' | 'light'
   textScale: 90 | 100 | 110 | 125
@@ -206,6 +208,8 @@ export interface UiPreferences {
   closeBehavior: 'tray' | 'quit'
   /** One-time Telegram community invite; never shown again after any action. */
   communityInviteSeen: boolean
+  /** Latest welcome tour the user completed or dismissed. */
+  tourSeen: number | null
 }
 
 /** Project rows carry joined user flags so lists render without extra fetches. */
@@ -338,7 +342,8 @@ export function defaultUiPreferences(): UiPreferences {
     compactUseDisplayFilter: false,
     compactAlwaysOnTop: false,
     closeBehavior: 'tray',
-    communityInviteSeen: false
+    communityInviteSeen: false,
+    tourSeen: null
   }
 }
 
@@ -433,6 +438,7 @@ function sanitizeUiPreferences(v: unknown): UiPreferences {
   const o = v as Record<string, unknown>
   const oldRatio = typeof o['previewRatio'] === 'number' && Number.isFinite(o['previewRatio']) ? o['previewRatio'] : d.previewRatio
   const ratio = o['previewLayoutVersion'] === 2 ? oldRatio : oldRatio === 0.45 ? d.previewRatio : oldRatio
+  const tourSeen = o['tourSeen']
   return {
     theme: o['theme'] === 'light' ? 'light' : 'dark',
     textScale: (TEXT_SCALES as readonly number[]).includes(o['textScale'] as number) ? (o['textScale'] as 90 | 100 | 110 | 125) : 100,
@@ -445,7 +451,8 @@ function sanitizeUiPreferences(v: unknown): UiPreferences {
     compactUseDisplayFilter: o['compactUseDisplayFilter'] === true,
     compactAlwaysOnTop: o['compactAlwaysOnTop'] === true,
     closeBehavior: o['closeBehavior'] === 'quit' ? 'quit' : 'tray',
-    communityInviteSeen: o['communityInviteSeen'] === true
+    communityInviteSeen: o['communityInviteSeen'] === true,
+    tourSeen: typeof tourSeen === 'number' && Number.isSafeInteger(tourSeen) && tourSeen > 0 ? tourSeen : null
   }
 }
 

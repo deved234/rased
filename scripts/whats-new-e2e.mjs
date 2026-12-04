@@ -4,10 +4,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { call, evaluate, eventually, newProfile, pageWs, persistentSession, settles, sleep, startApp, stopApp, electronPath } from './cdp-tools.mjs'
+import { testWelcomeTour } from './tour-e2e.mjs'
 
-export async function testWhatsNew(exeOverride) {
+export async function testWhatsNew(exeOverride, output = resolve('.local/whats-new/screenshots')) {
   const version = '0.12.1' // Injected through the marked TEMP harness, independent of package.json.
-  const port = 9394, output = resolve('.local/whats-new/screenshots')
+  const port = 9394
   mkdirSync(output, { recursive: true })
   let child, ws, session, passed = 0
   const check = (label, condition) => { assert.ok(condition, label); passed++; console.log('PASS what’s new: ' + label) }
@@ -71,6 +72,7 @@ export async function testWhatsNew(exeOverride) {
     await wait('!document.querySelector(".analytics-consent-actions .primary").disabled')
     await ev('document.querySelector(".analytics-consent-actions .primary").click()')
     await wait('!!document.querySelector(".whats-new-dialog")')
+    check('the welcome tour waits while the upgrade dialog is open', await ev('!document.querySelector(".welcome-tour-offer")'))
     check('0.12.1 fixes lead, then 0.12.0 project watch and 0.11.0 profiles',await settles(() => ev('(()=>{const d=document.querySelector(".whats-new-dialog").textContent;return d.indexOf("متابعة مستقل تعمل الآن")>=0 && d.indexOf("متابعة مستقل تعمل الآن")<d.indexOf("تابع مشاريعك") && d.indexOf("تابع مشاريعك")<d.indexOf("ملفات مهنية متعددة") && document.querySelectorAll(".whats-new-card").length===10})()')))
     check('acceptance reveals the upgrade dialog over the inert workspace', await settles(() => ev('!document.querySelector(".analytics-access") && document.querySelector(".app").inert && document.querySelector(".whats-new-dialog").getAttribute("aria-modal")==="true" && document.querySelector(".whats-new-dialog").getAttribute("role")==="dialog"')))
     await ev('window.rased.openCompact()')
@@ -89,6 +91,9 @@ export async function testWhatsNew(exeOverride) {
     await key('Escape', 'Escape', 27)
     await wait('!document.querySelector(".whats-new-dialog")')
     check('Escape persists the fixture current version', (await ev('window.rased.getSettings()')).whatsNewSeen === version)
+    await wait('!!document.querySelector(".welcome-tour-offer")')
+    await ev('document.querySelector(\'[data-tour-action="later"]\').click()')
+    await wait('!document.querySelector(".welcome-tour-offer")')
     await ev('location.hash="#/settings/about"')
     await wait('!!document.querySelector(".about-version")')
     await reload()
@@ -171,7 +176,7 @@ export async function testWhatsNew(exeOverride) {
       await ev('document.querySelector(".whats-new-footer button:last-child").click()')
       await key('Escape', 'Escape', 27); await wait('!document.querySelector(".whats-new-dialog")')
       // Focus returns just after the dialog unmounts; wait for it (seen late on Ubuntu CI).
-      check(`${language}/${theme} closing restores focus to About button`, await eventually(() => ev('document.activeElement === document.querySelector(".about-hero button")')).then(() => true, () => false))
+      check(`${language}/${theme} closing restores focus to About button`, await eventually(() => ev('document.activeElement === document.querySelector("[data-whats-new-launch]")')).then(() => true, () => false))
     }
     check('changelog reuses only the fixed safe GitHub releases destination', readFileSync(join(legacy, 'test-trace.jsonl'), 'utf8').includes('"data":"https://github.com/deved234/rased/releases"'))
     await stop()
@@ -179,10 +184,15 @@ export async function testWhatsNew(exeOverride) {
     const fresh = fixtureProfile(false)
     await boot(fresh)
     await wait('!!document.querySelector(".analytics-consent-actions .primary")')
+    assert.ok(await ev('!document.querySelector(".welcome-tour-offer")'), 'fresh tour waits for analytics acceptance')
     check('fresh profile silently persists current version before acceptance', (await ev('window.rased.getSettings()')).whatsNewSeen === version && await ev('!document.querySelector(".whats-new-dialog")'))
     await wait('!document.querySelector(".analytics-consent-actions .primary").disabled')
     await ev('document.querySelector(".analytics-consent-actions .primary").click()')
     await wait('!!document.querySelector(".sidebar")')
+    await wait('!!document.querySelector(".welcome-tour-offer")')
+    await ev('document.querySelector(\'[data-tour-action="later"]\').click()')
+    await wait('!document.querySelector(".welcome-tour-offer")')
+    assert.equal((await ev('window.rased.getSettings()')).ui.tourSeen, 1)
     check('fresh profile silently persists current version before acceptance', (await ev('window.rased.getSettings()')).whatsNewSeen === version && await ev('!document.querySelector(".whats-new-dialog")'))
     await ev('location.hash="#/settings/about"'); await wait('!!document.querySelector(".about-version")')
     check('fresh install shows no dialog after acceptance', await settles(() => ev('!document.querySelector(".whats-new-dialog")')))
@@ -208,6 +218,9 @@ export async function testWhatsNew(exeOverride) {
     await paint()
     check('community invite stays hidden after a real restart', await settles(() => ev('!document.querySelector(".community-invite-banner") && (window.rased.getSettings ? true : true)')) && (await ev('window.rased.getSettings()')).ui.communityInviteSeen === true)
     check('fresh install remains silent after restart', (await ev('window.rased.getSettings()')).whatsNewSeen === version && await ev('!document.querySelector(".whats-new-dialog")'))
+    assert.ok(await settles(() => ev('!document.querySelector(".welcome-tour-offer")')), 'Later persists across a fresh-profile restart')
+    session = await persistentSession(ws)
+    await testWelcomeTour({ ev, wait, key, ws, session })
     await stop()
     const noNotes = fixtureProfile(false, '0.0.1')
     await boot(noNotes)
@@ -217,7 +230,7 @@ export async function testWhatsNew(exeOverride) {
     await ev('location.hash="#/settings/about"'); await wait('!!document.querySelector(".about-version")')
     await ev('window.rased.getAppInfo()')
     await paint()
-    check('About hides manual review when all authored notes are newer than the installed version', await settles(() => ev('!document.querySelector(".about-hero button") && !document.querySelector(".whats-new-dialog")')))
+    check('About hides manual review when all authored notes are newer than the installed version', await settles(() => ev('!document.querySelector("[data-whats-new-launch]") && !document.querySelector(".whats-new-dialog")')))
     console.log(`WHAT’S NEW E2E PASSED (${passed} assertions).`)
   } finally { await stop() }
 }

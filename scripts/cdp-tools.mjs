@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 
@@ -19,6 +19,9 @@ export function parseArgs(argv) {
   }
   return out
 }
+const profiles = new Set()
+const keptLogged = new Set()
+
 export function newProfile(requested) {
   let profile
   if (requested) {
@@ -28,8 +31,34 @@ export function newProfile(requested) {
     mkdirSync(profile, { recursive: true })
   } else profile = mkdtempSync(join(tmpdir(), 'rased-test-'))
   writeFileSync(join(profile, '.rased-test-profile'), 'RASED isolated integration test')
+  profiles.add(profile)
   return profile
 }
+
+export function removeProfiles() {
+  if (process.env.RASED_KEEP_TEST_PROFILES === '1') {
+    for (const p of profiles) {
+      if (keptLogged.has(p)) continue
+      keptLogged.add(p)
+      console.log(`Keeping test profile: ${p}`)
+    }
+    return
+  }
+  const tempRoot = resolve(tmpdir())
+  for (const p of [...profiles]) {
+    profiles.delete(p)
+    const target = resolve(p)
+    const rel = relative(tempRoot, target)
+    if (!rel || rel.startsWith('..') || isAbsolute(rel) || !basename(target).startsWith('rased-test-') || !existsSync(join(target, '.rased-test-profile'))) continue
+    try {
+      rmSync(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+    } catch (err) {
+      console.warn(`Warning: failed to remove test profile ${target}: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+}
+
+process.on('exit', () => { removeProfiles() })
 export const sleep = ms => new Promise(r => setTimeout(r, ms))
 export async function eventually(fn, predicate = Boolean, timeout = 10000) {
   const end = Date.now() + timeout
@@ -44,11 +73,11 @@ export async function eventually(fn, predicate = Boolean, timeout = 10000) {
 export async function settles(read, timeout = 5000) {
   try { await eventually(() => Promise.resolve().then(read).catch(() => false), Boolean, timeout); return true } catch { return false }
 }
-export function startApp({ exe, app, profile, port, url, test = true, captureOutput = false }) {
+export function startApp({ exe, app, profile, port, url, test = true, captureOutput = false, extraEnv }) {
   const args = [`--remote-debugging-port=${port}`, `--user-data-dir=${profile}`]
   if (test) args.push('--rased-test')
   if (app) args.unshift(resolve(app))
-  const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE; delete env.ELECTRON_RENDERER_URL
+  const env = { ...process.env, ...extraEnv }; delete env.ELECTRON_RUN_AS_NODE; delete env.ELECTRON_RENDERER_URL
   if (url) env.ELECTRON_RENDERER_URL = url
   const spawnOpts = process.platform === 'win32'
     ? { env, windowsHide: true, stdio: captureOutput ? ['ignore', 'pipe', 'pipe'] : 'ignore' }

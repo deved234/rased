@@ -1,21 +1,20 @@
 import React from 'react'
 import type { AppSettings } from '@shared/types.js'
 import type { ExtensionAction } from '@shared/api.js'
-import type { ExtensionStatus } from '@shared/extension/protocol.js'
-import { validQuickApply, quickPrice } from '@shared/quickApply.js'
+import { validQuickApply, quickPrice, quickApplySupported } from '@shared/quickApply.js'
 import { defaultProfile } from '@shared/proposalProfiles.js'
 import { go } from '../router.js'
 import { rased } from '../api.js'
 import { useUnsavedChanges } from '../components/useUnsavedChanges.js'
-import { activePhase, phaseText } from '../components/extensionStatus.js'
+import { activePhase, phaseText, useExtensionStatus } from '../components/extensionStatus.js'
+import { openExtensionWizard } from '../components/ExtensionWizard.js'
 export function QuickApplySettings({settings}:{settings:AppSettings}):React.ReactElement {
   const ar=settings.language==='ar'
   const [profileName,setProfileName]=React.useState('')
   React.useEffect(()=>{void rased.getProfileSet().then(state=>setProfileName(defaultProfile(state.set).name)).catch(()=>{})},[settings.quickApply])
   const [draft,setDraft]=React.useState({...settings.quickApply})
-  const [status,setStatus]=React.useState<ExtensionStatus|null>(null)
+  const status=useExtensionStatus()
   const [message,setMessage]=React.useState(''),[busy,setBusy]=React.useState(false)
-  const [label,setLabel]=React.useState(ar?'بروفايل Chrome الرئيسي':'Main Chrome profile')
   const [conflict,setConflict]=React.useState(false)
   const baseline = React.useRef(settings.quickApply)
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline.current)
@@ -25,37 +24,36 @@ export function QuickApplySettings({settings}:{settings:AppSettings}):React.Reac
     setDraft(previous => JSON.stringify(previous) === JSON.stringify(previousBaseline) ? {...settings.quickApply} : previous)
     baseline.current = settings.quickApply
   },[settings.quickApply])
-  React.useEffect(()=>{void rased.getExtensionStatus().then(setStatus).catch(()=>setMessage(ar?'تعذر الاتصال':'Connection failed'));return rased.onExtensionStatus(setStatus)},[ar])
   const ready=!!status?.registered&&!!status?.selectedId
-  const act=async(action:ExtensionAction)=>{setBusy(true);try{const result=await rased.extensionAction(action);setStatus(await rased.getExtensionStatus());setMessage(result.ok?(ar?'تم':'Done'):(ar?'تعذر إتمام الخطوة. تأكد أن Chrome مثبت ثم أعد المحاولة.':'Unable to complete this step. Check Chrome installation and retry.'))}catch{setMessage(ar?'تعذر الاتصال':'Connection failed')}finally{setBusy(false)}}
+  const act=async(action:ExtensionAction)=>{setBusy(true);try{const result=await rased.extensionAction(action);setMessage(result.ok?(ar?'تم':'Done'):(ar?'تعذر إتمام الخطوة. تأكد أن Chrome مثبت ثم أعد المحاولة.':'Unable to complete this step. Check Chrome installation and retry.'))}catch{setMessage(ar?'تعذر الاتصال':'Connection failed')}finally{setBusy(false)}}
   const save=async():Promise<boolean>=>{if(!validQuickApply(draft)||busy)return false;setBusy(true);try{const saved=await rased.updateSettings({quickApply:draft});baseline.current={...saved.quickApply};setDraft({...saved.quickApply});setConflict(false);setMessage(ar?'تم الحفظ':'Saved');return true}catch{setMessage(ar?'راجع القالب والقيم وربط الإضافة':'Check template, values, and extension pairing');return false}finally{setBusy(false)}}
   const unsavedDialog=useUnsavedChanges(dirty,ar,save)
-  if(rased.platform!=='win32')return <section className="set-group">
+  if(!quickApplySupported(rased.platform))return <section className="set-group">
     <h2>{ar?'التقديم السريع':'Quick Apply'}</h2>
-    <p className="hint" role="status">{ar?'التقديم السريع متاح على Windows حاليًا.':'Quick Apply is currently available on Windows only.'}</p>
+    <p className="hint" role="status">{ar?'التقديم السريع غير متاح على هذا النظام.':'Quick Apply is not available on this platform.'}</p>
   </section>
   return <section className="set-group">
     <h2>{ar?'التقديم السريع':'Quick Apply'}</h2>
     {status?.assistant && <p role="status">{ar?'جارٍ كتابة وتجهيز العرض…':'Writing and preparing proposal…'} <button className="btn sm" onClick={()=>void rased.cancelQuickAssistant(status.assistant!.operationId)}>{ar?'إلغاء':'Cancel'}</button></p>}
     {conflict&&<p className="field-err" role="alert">{ar?'تغيرت الإعدادات المحفوظة أثناء التحرير. احتفظنا بنصك؛ الحفظ يستبدل القيم السابقة.':'Saved settings changed while editing. Your edits are retained; saving replaces the previous values.'}<button className="btn sm" onClick={()=>{setDraft({...settings.quickApply});setConflict(false)}}>{ar?'استخدام المحفوظ':'Use saved values'}</button></p>}
-    {status?.error&&<p className="field-err" role="alert">{ar?'تعذر تجهيز الاتصال المحلي. جرّب إصلاح الملفات، ثم إعادة تشغيل راصد، وراجع صلاحيات مجلد بيانات التطبيق.':'Local bridge unavailable. Repair extension files, restart RASED, and check app data folder permissions.'}</p>}
     <p className="hint">{ar?'لمستقل ونفذلي فقط. تستخدم الإضافة حساباتك داخل Chrome، وتجهز مسودة دون الضغط على تقديم. خمسات غير مشمول.':'Mostaql and Nafezly only. The extension uses your normal Chrome sessions and prepares a draft without submitting. Khamsat is excluded.'}</p>
-    <div className="readiness-summary" role="status"><strong>{ready?(ar?'البروفايل مربوط':'Profile paired'):(ar?'أكمل ربط Chrome':'Finish pairing Chrome')}</strong><span>{status?.clients.find(p=>p.selected)?.connected?(ar?'متصل الآن':'Connected now'):(ar?'اتصال البروفايل غير متاح الآن':'Profile currently offline')}</span></div>
-    <details className="setup-disclosure" open={!ready || !!status?.pairing.length}><summary>{ar?'خطوات الإعداد وإدارة الربط':'Setup steps and pairing management'}</summary><ol className="quick-setup-steps">
-      <li><h3>{ar?'تجهيز الإضافة':'Prepare the extension'} {status?.registered?'✓':''}</h3><p className="hint">{ar?'نحفظ ملفات الإضافة والربط المحلي في مجلد ثابت على جهازك. لا تحتاج تثبيت Node.js.':'Files and the local bridge are stored in a stable folder on your device. No Node.js installation needed.'}</p><button className="btn" disabled={busy} onClick={()=>void act({action:'prepare'})}>{ar?'تجهيز / إصلاح ملفات الإضافة':'Prepare / repair extension files'}</button></li>
-      <li><h3>{ar?'تثبيت في بروفايل Chrome':'Install in your Chrome profile'}</h3><p className="hint">{ar?'افتح إضافات Chrome في البروفايل الذي تستخدمه للمواقع، فعّل وضع المطوّر، واضغط تحميل إضافة غير مضغوطة، ثم اختر المجلد التالي. هذه خطوة يدوية مرة واحدة لكل بروفايل.':'Open Chrome extensions in your preferred profile, enable Developer mode, choose Load unpacked, and select the folder below. This is a manual step once per profile.'}</p><code dir="ltr">{status?.folder??'…'}</code><div className="row-actions"><button className="btn sm" disabled={busy||!status?.installed} onClick={()=>void act({action:'copy-path'})}>{ar?'نسخ المسار':'Copy path'}</button><button className="btn sm" disabled={busy||!status?.installed} onClick={()=>void act({action:'folder'})}>{ar?'فتح المجلد':'Open folder'}</button><button className="btn sm" disabled={busy} onClick={()=>void act({action:'chrome-extensions'})}>{ar?'فتح إضافات Chrome':'Open Chrome extensions'}</button></div></li>
-      <li><h3>{ar?'ربط واختيار البروفايل':'Pair and select a profile'} {ready?'✓':''}</h3><p className="hint">{ar?'افتح أيقونة RASED في إضافات Chrome واضغط طلب الربط. طابق الرمز الظاهر هناك مع الرمز هنا قبل الموافقة.':'Open the RASED extension popup and request pairing. Match its code with the code here before approving.'}</p>
-        {status?.pairing.map(p=><div key={p.id}><strong dir="ltr">{p.code}</strong><label>{ar?'اسم البروفايل':'Profile label'}<input className="input" maxLength={60} value={label} onChange={e=>setLabel(e.target.value)}/></label><button className="btn" disabled={busy||!label.trim()} onClick={()=>{if(window.confirm(ar?`هل الرمز في الإضافة هو ${p.code}؟`:`Does the extension show ${p.code}?`))void act({action:'approve',id:p.id,code:p.code,label})}}>{ar?'مطابقة الرمز والموافقة':'Match code and approve'}</button></div>)}
+    <div className="readiness-summary extension-readiness">
+      <div role="status">
+        <strong>{status?.selectedId?(ar?'البروفايل مربوط':'Profile paired'):(ar?'اربط Chrome للتقديم السريع':'Pair Chrome for Quick Apply')}</strong>
+        {status?.selectedId&&<span>{status.clients.find(p=>p.selected)?.connected?(ar?'متصل الآن':'Connected now'):(ar?'اتصال البروفايل غير متاح الآن':'Profile currently offline')}</span>}
+      </div>
+      <button className="btn primary extension-wizard-launch" data-tour="quick-apply" onClick={openExtensionWizard}>{status?.selectedId?(ar?'افتح المعالج مرة أخرى':'Open again'):(ar?'ابدأ معالج تركيب الإضافة':'Start the extension setup wizard')}</button>
+    </div>
+    <details className="setup-disclosure extension-advanced">
+      <summary>{ar?'إعدادات متقدمة':'Advanced'}</summary>
         {!!status?.clients.length&&<label>{ar?'البروفايل المستخدم للتقديم':'Profile used for Quick Apply'}<select className="select" value={status.selectedId??''} disabled={busy} onChange={e=>void act({action:'select',id:e.target.value})}><option value="" disabled>{ar?'اختر بروفايل':'Choose profile'}</option>{status.clients.map(p=><option key={p.id} value={p.id}>{p.label} · {p.connected?(ar?'متصل':'connected'):(ar?'غير متصل':'offline')} · {p.version}</option>)}</select></label>}
         {status?.selectedId&&<button className="btn sm ghost" disabled={busy} onClick={()=>{if(window.confirm(ar?'إلغاء ربط البروفايل؟ لن نحذف تسجيل دخولك بالمواقع.':'Unpair this profile? Website sessions will remain.'))void act({action:'revoke',id:status.selectedId!})}}>{ar?'إلغاء الربط':'Unpair'}</button>}
-      </li>
-    </ol></details>
     <p className="hint">{ar?'إذا كان Chrome مغلقًا نحاول فتحه وننتظر البروفايل المختار 20 ثانية. قد يفتح Chrome بروفايلًا مختلفًا؛ افتح المختار وأعد المحاولة بعد انتهاء المهلة. بعد تحديث الإضافة اضغط إعادة تحميل في صفحة إضافات Chrome.':'If Chrome is closed, RASED opens it and waits 20 seconds for the selected profile. Chrome may open a different profile; open yours and retry after a timeout. Reload the extension in Chrome after extension updates.'}</p>
     <details className="setup-disclosure"><summary>{ar?'دليل الإضافة':'Extension guide'}</summary>
       <h3>{ar?'المتطلبات':'Requirements'}</h3><p className="hint">{ar?'يحتاج التقديم السريع Chrome إصدار 120 أو أحدث. براوزر Edge وBrave وغيرها غير مختبرة وقد لا تعمل.':'Quick Apply requires Chrome 120 or newer. Edge, Brave and other browsers are untested and may not work.'}</p>
       <h3>{ar?'الخطوات باختصار':'Steps in short'}</h3>
       <ol>
-        <li>{ar?'اضغط «تجهيز / إصلاح ملفات الإضافة» في خطوات الإعداد أعلاه.':'Press “Prepare / repair extension files” in the setup steps above.'}</li>
+        <li>{ar?'اضغط «جهّز الملفات» في معالج تركيب الإضافة.':'Press “Prepare files” in the extension setup wizard.'}</li>
         <li>{ar?'ثبّت الإضافة في بروفايل Chrome الذي تستخدمه للمواقع عبر زر «فتح إضافات Chrome»، فعّل وضع المطوّر و«تحميل غير مضغوطة» واختر المسار المعروض.':'Install the extension in your everyday Chrome profile via “Open Chrome extensions”: enable Developer mode, use “Load unpacked”, and pick the shown path.'}</li>
         <li>{ar?'افتح أيقونة راصد داخل الإضافة واطلب الربط، ثم طابق الرمز هنا للموافقة، واختر البروفايل المستخدم للتقديم.':'Open the RASED icon inside the extension, request pairing, then match the code here to approve, and select the profile used for Quick Apply.'}</li>
         <li>{ar?'بعد كل تحديث جديد للإضافة اضغط «إعادة تحميل» في صفحة إضافات Chrome ثم أعد المحاولة.':'After every new extension update, press “Reload” on the Chrome extensions page, then retry.'}</li>
@@ -71,6 +69,7 @@ export function QuickApplySettings({settings}:{settings:AppSettings}):React.Reac
         <li><strong>{ar?'قالب افتراضي فارغ:':'Empty default template:'}</strong> {ar?'أضف قالبًا للبروفايل الافتراضي من الإعدادات أو استخدم «التقديم السريع بمساعد العروض».':'Add a template to the default profile in Settings, or use “Quick Apply with Assistant”.'}</li>
         <li><strong>{ar?'مسودة محفوظة فارغة:':'Empty saved draft:'}</strong> {ar?'حرّر المسودة الفارغة أو احذفها في مساعد العروض؛ «التقديم السريع بمساعد العروض» يعيد استخدامها.':'Edit or delete the empty draft in the Proposal Assistant; “Quick Apply with Assistant” reuses it.'}</li>
       </ul>
+    </details>
     </details>
     <label className="set-row"><span>{ar?'تفعيل التقديم السريع':'Enable Quick Apply'}</span><input type="checkbox" checked={draft.enabled} disabled={busy||!ready} onChange={e=>setDraft({...draft,enabled:e.target.checked})}/></label>
     <p id="quick-template-source" className="hint">{ar?`القالب من البروفايل الافتراضي: ${profileName}`:`Template from default profile: ${profileName}`} <button className="btn sm" onClick={()=>go({name:'settings',section:'ai'})}>{ar?'تعديل':'Edit'}</button></p>

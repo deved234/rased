@@ -38,7 +38,9 @@
 
 ## ما الذي لا يعمل على الماك حاليًا؟
 
-**التقديم السريع** عن طريق إضافة Chrome متاح على Windows فقط حاليًا. كل شيء آخر يعمل: الرصد، والتنبيهات، والبحث، ومساعد العروض، ومتابعة المشاريع، والنسخ الاحتياطي.
+### إعداد التقديم السريع
+
+افتح **الإعدادات → التقديم السريع** في راصد وابدأ معالج تركيب الإضافة. في Google Chrome، فعّل **وضع المطوّر** واختر **Load unpacked** (تحميل إضافة غير مضغوطة). اضغط **Cmd+Shift+G** في نافذة اختيار المجلد، ثم ألصق المسار الذي يعرضه راصد واضغط Enter. أكمل الربط كما يوضّحه المعالج. قد يظهر زر «جهّز العرض» في تنبيهات المشاريع التي تدعم التقديم السريع. [دليل التقديم السريع](QUICK_APPLY.md).
 
 ## أسئلة شائعة
 
@@ -99,7 +101,9 @@ Your data and notes stay as they are.
 
 ## What does not work on a Mac yet?
 
-**Quick Apply** through the Chrome extension is Windows-only for now. Everything else works: monitoring, alerts, search, the Proposal Assistant, project watch and backups.
+### Set up Quick Apply
+
+In RASED, open **Settings → Quick Apply** and start the extension setup wizard. In Google Chrome, turn on **Developer mode** and choose **Load unpacked**. Press **Cmd+Shift+G** in Chrome’s folder picker, paste the path shown in RASED and press Enter. Follow the guide to finish connecting Chrome. Eligible project notifications can show a **Prepare draft** button. [Quick Apply guide](QUICK_APPLY.md).
 
 ## Common questions
 

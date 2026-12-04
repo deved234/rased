@@ -10,7 +10,7 @@ import type { SourceHealth } from '../src/shared/types.js'
 import { telemetryConfig } from '../src/main/telemetry/config.js'
 import { posthogEvent, sendPosthog } from '../src/main/telemetry/transports/posthog.js'
 import { TelemetryStore } from '../src/storage/telemetryStore.js'
-import { TELEMETRY_DISCLOSURE, deviceContext, validTelemetryEnvelope, validTelemetryProperties, durationBucket, telemetryError, type TelemetryEnvelope } from '../src/shared/telemetry.js'
+import { TELEMETRY_DISCLOSURE, deviceContext, isRendererFeature, validTelemetryEnvelope, validTelemetryProperties, durationBucket, telemetryError, type TelemetryEnvelope } from '../src/shared/telemetry.js'
 
 const roots: string[] = [], stores: TelemetryStore[] = []
 const root = (): string => { const dir = mkdtempSync(join(tmpdir(), 'rased-test-analytics-')); roots.push(dir); return dir }
@@ -168,6 +168,17 @@ describe('Explicit event contracts', () => {
     expect(mapped.properties).not.toHaveProperty('$ip')
     expect(() => posthogEvent({ ...e, properties: { ...e.properties, title: 'PRIVATE_CANARY' } })).toThrow()
   })
+})
+
+it('accepts only the designated renderer feature names and validates content-free events', () => {
+  for (const feature of ['extension_wizard_opened', 'extension_wizard_completed', 'tour_started', 'tour_completed', 'tour_dismissed']) {
+    expect(isRendererFeature(feature)).toBe(true)
+    expect(validTelemetryProperties('feature_used', { feature, outcome: 'success' })).toBe(true)
+    expect(validTelemetryProperties('feature_used', { feature, outcome: 'success', code: '123456' })).toBe(false)
+  }
+  for (const value of ['bookmark', 'community_channel', 'extension_wizard_unknown', 'constructor', { feature: 'extension_wizard_opened' }, null]) {
+    expect(isRendererFeature(value)).toBe(false)
+  }
 })
 describe('Device context and envelope schema v2', () => {
   it('computes deviceContext across platforms and architectures', () => {

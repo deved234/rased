@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { runInNewContext } from 'node:vm'
 import { createRequire } from 'node:module'
 import { assertReviewedIngest, reviewedDestinations } from './destinations.mjs'
-import { PRIVATE_FILE_RE, PRIVATE_TOKEN_RE, platformPaths, verifyMetadata } from '../verify-release-files.mjs'
+import { PRIVATE_FILE_RE, PRIVATE_TOKEN_RE, platformPaths, verifyMetadata, verifyQuickApplyResources } from '../verify-release-files.mjs'
 
 const require = createRequire(import.meta.url)
 const { extractFile, listPackage } = require('@electron/asar')
@@ -31,6 +31,7 @@ function verifyPackage() {
   if (!production || production.environment !== 'production' || production.host !== 'https://us.i.posthog.com' || config(false, false) !== null || config(true, true) !== null) throw Error('Release analytics isolation/configuration mismatch')
   assertReviewedIngest(reviewedDestinations.production.project, 'production', production.token)
   if (files.some(name => PRIVATE_FILE_RE.test(name)) || PRIVATE_TOKEN_RE.test(main)) throw Error('Unexpected private/admin material in package')
+  verifyQuickApplyResources(platform, resolve(archive, '..'))
   const pkg = JSON.parse(extractFile(archive, 'package.json'))
 
   if (platform === 'win') {

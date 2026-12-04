@@ -1,11 +1,14 @@
-import {it,expect,vi} from 'vitest'
+import {afterEach,beforeEach,it,expect,vi} from 'vitest'
+import {createHash} from 'node:crypto'
 import {createConnection,type Socket} from 'node:net'
-import {mkdtempSync} from 'node:fs'
+import {existsSync,lstatSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {spawnSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
-import {openDatabase} from '../src/storage/db.js'
+import {dirname,join} from 'node:path'
+import {openDatabase,type Db} from '../src/storage/db.js'
 import {applyMigrations} from '../src/storage/migrations.js'
 import {ExtensionBroker} from '../src/main/extension/broker.js'
+import {createHello,createProof} from '../src/main/extension/bridgeAuth.js'
 import {FrameReader,encodeFrame} from '../src/main/extension/framing.js'
 import {defaultSettings} from '../src/shared/types.js'
 import {EXTENSION_VERSION,PROTOCOL_VERSION,MAX_FRAME} from '../src/shared/extension/protocol.js'
@@ -17,18 +20,132 @@ import {clearQuickConsent} from '../src/storage/quickConsent.js'
 import {getSettingRaw,setSettingRaw} from '../src/storage/repositories.js'
 import {saveProfileSet} from '../src/main/proposals.js'
 import {emptyProposalProfile} from '../src/shared/proposals.js'
+const roots:string[]=[],dbs:Db[]=[],brokers:ExtensionBroker[]=[],assistants:QuickAssistant[]=[],testSockets:Socket[]=[]
+const tempRoot=(prefix:string)=>{const root=mkdtempSync(join(process.platform==='win32'?tmpdir():'/tmp',prefix));roots.push(root);return root}
+const tempDb=(root:string)=>{const db=openDatabase(join(root,'db'));dbs.push(db);return db}
+beforeEach(()=>{if(process.platform==='linux')vi.stubEnv('XDG_RUNTIME_DIR','')})
+afterEach(()=>{vi.unstubAllEnvs();for(const a of assistants.splice(0))a.dispose();for(const b of brokers.splice(0))b.dispose();for(const s of testSockets.splice(0))s.destroy();for(const d of dbs.splice(0))if(d.isOpen)d.close();for(const r of roots.splice(0))rmSync(r,{recursive:true,force:true,maxRetries:10,retryDelay:200})})
 const wait=async(fn:()=>boolean)=>{for(let i=0;i<80;i++){if(fn())return;await new Promise(r=>setTimeout(r,25))}throw Error('condition-timeout')}
+const openPeer=async(broker:ExtensionBroker)=>{
+  const socket=createConnection(broker.setup.pipe),messages:Record<string,unknown>[]=[]
+  testSockets.push(socket)
+  const reader=new FrameReader(v=>messages.push(v as Record<string,unknown>))
+  socket.on('data',b=>reader.push(b))
+  socket.on('error',()=>undefined)
+  await new Promise<void>((resolve,reject)=>{socket.once('connect',resolve);socket.once('error',reject)})
+  return {socket,messages,send:(message:unknown)=>socket.write(encodeFrame(message))}
+}
+const challengePeer=async(peer:Awaited<ReturnType<typeof openPeer>>,token:string)=>{
+  const hello=createHello()
+  peer.send(hello)
+  await wait(()=>peer.messages.some(m=>m.type==='bridge-challenge'))
+  const proof=createProof(token,hello.nonce,peer.messages.find(m=>m.type==='bridge-challenge'))
+  if(!proof)throw Error('test-broker-challenge-failed')
+  return proof
+}
+const authenticate=async(peer:Awaited<ReturnType<typeof openPeer>>,token:string)=>{
+  peer.send(await challengePeer(peer,token))
+  await wait(()=>peer.messages.some(m=>m.type==='bridge-ready'))
+}
 const connect=async(broker:ExtensionBroker,token:string,id:string,sockets:Socket[])=>{
-  const socket=createConnection(broker.setup.pipe),messages:Record<string,unknown>[]=[];sockets.push(socket)
-  socket.on('error',()=>undefined);const reader=new FrameReader(v=>messages.push(v as Record<string,unknown>));socket.on('data',b=>reader.push(b));await new Promise<void>(r=>socket.once('connect',r))
-  socket.write(encodeFrame({type:'bridge-auth',token}));if(token!==broker.setup.token){await wait(()=>socket.destroyed);return {socket,messages}}
-  await wait(()=>messages.some(m=>m.type==='bridge-ready'))
+  const peer=await openPeer(broker),{socket,messages}=peer
+  sockets.push(socket)
+  await authenticate(peer,token)
   socket.write(encodeFrame({type:'hello',clientId:id,token:null,version:EXTENSION_VERSION,protocol:PROTOCOL_VERSION}));await wait(()=>messages.some(m=>m.type==='unpaired'))
   socket.write(encodeFrame({type:'pair-request'}));await wait(()=>broker.status().pairing.some(p=>p.id===id))
   const code=broker.status().pairing.find(p=>p.id===id)!.code;expect(broker.approve(id,code,id.slice(0,3))).toBe(true);return {socket,messages}
 }
-it.skipIf(process.platform!=='win32')('default profile supplies quick preparation; empty templates reject notifications without launching and permit drafts',async()=>{
-  const root=mkdtempSync(join(tmpdir(),'rased-broker-profiles-')),db=openDatabase(join(root,'db')),sockets:Socket[]=[]
+it('remembers authenticated extension hello messages and updates the paired version after reload',async()=>{
+  const root=tempRoot('rased-broker-seen-'),db=tempDb(root)
+  const id='a'.repeat(32),pairToken='b'.repeat(64),previousVersion='0.0.1'
+  const hash=createHash('sha256').update(pairToken).digest('hex')
+  setSettingRaw(db,'extension-pairing',JSON.stringify({clients:[{id,label:'Chrome',hash,version:previousVersion}],selected:id}))
+  const changed=vi.fn()
+  const broker=new ExtensionBroker(db,join(root,'link'),root,defaultSettings,changed,async()=>undefined,'com.rased.quick_apply_unit')
+  brokers.push(broker)
+  await broker.start()
+  const hello={type:'hello',clientId:id,token:null,version:EXTENSION_VERSION,protocol:PROTOCOL_VERSION}
+  const peer=()=>openPeer(broker)
+  const rejected=await peer()
+  rejected.send(hello)
+  await wait(()=>rejected.socket.destroyed)
+  expect(broker.status().extensionSeen).toBe(false)
+
+  const incompatible=await peer()
+  await authenticate(incompatible,broker.setup.token)
+  expect(broker.status().extensionSeen).toBe(false)
+  incompatible.send({...hello,version:previousVersion})
+  await wait(()=>incompatible.socket.destroyed)
+  expect(broker.status().extensionSeen).toBe(false)
+
+  const unpaired=await peer()
+  await authenticate(unpaired,broker.setup.token)
+  changed.mockClear()
+  unpaired.send(hello)
+  await wait(()=>unpaired.messages.some(m=>m.type==='unpaired'))
+  expect(changed).toHaveBeenCalled()
+  expect(broker.status()).toMatchObject({extensionSeen:true,pairing:[],clients:[{connected:false,version:previousVersion}]})
+  changed.mockClear()
+  unpaired.socket.destroy()
+  await wait(()=>changed.mock.calls.length>0)
+  expect(broker.status().extensionSeen).toBe(true)
+
+  const reloaded=await peer()
+  await authenticate(reloaded,broker.setup.token)
+  reloaded.send({...hello,token:pairToken})
+  await wait(()=>reloaded.messages.some(m=>m.type==='connected'))
+  expect(broker.status().clients[0]).toMatchObject({connected:true,version:EXTENSION_VERSION})
+  expect(JSON.parse(getSettingRaw(db,'extension-pairing')!).clients[0].version).toBe(EXTENSION_VERSION)
+})
+it('disconnects a client sending the legacy transport token frame',async()=>{
+  const root=tempRoot('rased-broker-legacy-'),db=tempDb(root)
+  const broker=new ExtensionBroker(db,join(root,'link'),root,defaultSettings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit')
+  brokers.push(broker)
+  await broker.start()
+  const peer=await openPeer(broker)
+  peer.send({type:'bridge-auth',token:broker.setup.token})
+  await wait(()=>peer.socket.destroyed)
+  expect(peer.messages).toEqual([])
+})
+it.skipIf(process.platform==='win32')('reclaims stale sockets, rejects live or non-socket paths, and keeps the private directory on dispose',async()=>{
+  const root=tempRoot('rased-broker-socket-'),db=tempDb(root)
+  const createBroker=()=>{
+    const broker=new ExtensionBroker(db,join(root,'link'),root,defaultSettings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit',join(root,'chrome'))
+    brokers.push(broker)
+    return broker
+  }
+  const broker=createBroker(),path=broker.setup.pipe,dir=dirname(path)
+  mkdirSync(dir,{recursive:true,mode:0o700})
+  try{
+    writeFileSync(path,'foreign file')
+    await expect(broker.start()).rejects.toThrow('unsafe-socket-path')
+    expect(readFileSync(path,'utf8')).toBe('foreign file')
+    rmSync(path)
+
+    const stale=spawnSync(process.execPath,['-e','require("node:net").createServer().listen(process.argv[1],()=>process.exit(0))',path],{timeout:3000})
+    expect(stale.status).toBe(0)
+    expect(lstatSync(path).isSocket()).toBe(true)
+    await broker.start()
+    expect(lstatSync(path).mode&0o777).toBe(0o600)
+    expect(lstatSync(dir).mode&0o777).toBe(0o700)
+    const other=createBroker()
+    await expect(other.start()).rejects.toThrow('bridge-already-running')
+    other.dispose()
+    expect(lstatSync(path).isSocket()).toBe(true)
+    broker.dispose()
+    expect(existsSync(path)).toBe(false)
+    expect(lstatSync(dir).mode&0o777).toBe(0o700)
+    const restarted=createBroker()
+    await restarted.start()
+    expect(lstatSync(path).isSocket()).toBe(true)
+    restarted.dispose()
+  }finally{
+    broker.dispose()
+    rmSync(path,{force:true})
+  }
+})
+it('default profile supplies quick preparation; empty templates reject notifications without launching and permit drafts',async()=>{
+  const root=tempRoot('rased-broker-profiles-'),db=tempDb(root),sockets:Socket[]=[]
   let settings=defaultSettings()
   settings.quickApply={enabled:true,template:'',budgetPositionPercent:50,extraDays:1}
   setSettingRaw(db,'app',JSON.stringify(settings))
@@ -39,7 +156,7 @@ it.skipIf(process.platform!=='win32')('default profile supplies quick preparatio
   const publish=(next:typeof settings)=>{settings=next}
   saveProfileSet(db,set,publish)
   const launch=vi.fn(async()=>undefined)
-  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,launch,'com.rased.quick_apply_unit')
+  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,launch,'com.rased.quick_apply_unit');brokers.push(broker)
   try{
     await broker.start();broker.setup.installed=true;broker.setup.registered=true
     const peer=await connect(broker,broker.setup.token,'a'.repeat(32),sockets)
@@ -57,7 +174,7 @@ it.skipIf(process.platform!=='win32')('default profile supplies quick preparatio
     expect(launch).not.toHaveBeenCalled()
     expect(peer.messages.filter(m=>m.type==='prepare')).toHaveLength(before)
     const ai={standingPreflight:vi.fn(),generateStanding:vi.fn()}
-    const assistant=new QuickAssistant(db,ai as unknown as AiService,broker,()=>true,()=>undefined)
+    const assistant=new QuickAssistant(db,ai as unknown as AiService,broker,()=>true,()=>undefined);assistants.push(assistant)
     for(const proposal of ['', ' \n\t ']){
       saveProposalDraft(db,{projectId:1,proposal,assumptions:[],questions:[],updatedAt:new Date().toISOString()})
       expect(await broker.quick(1,'draft')).toEqual({ok:false,error:'draft-empty'})
@@ -75,13 +192,17 @@ it.skipIf(process.platform!=='win32')('default profile supplies quick preparatio
     expect((peer.messages.filter(m=>m.type==='prepare').at(-1)!.settings as {template:string}).template).toBe('Saved draft with no default template')
   }finally{broker.dispose();for(const socket of sockets)socket.destroy();db.close()}
 })
-it.skipIf(process.platform!=='win32')('authenticates, isolates selected clients, ignores wrong-owner results, and cancels without accepting late results',async()=>{
-  const root=mkdtempSync(join(tmpdir(),'rased-broker-unit-')),db=openDatabase(join(root,'db')),settings=defaultSettings(),sockets:Socket[]=[]
+it('authenticates, isolates selected clients, ignores wrong-owner results, and cancels without accepting late results',async()=>{
+  const root=tempRoot('rased-broker-unit-'),db=tempDb(root),settings=defaultSettings(),sockets:Socket[]=[]
   settings.quickApply={enabled:true,template:'Private template',budgetPositionPercent:50,extraDays:1}
-  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit')
+  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit');brokers.push(broker)
   try{
     await broker.start();broker.setup.installed=true;broker.setup.registered=true
-    const wrong=await connect(broker,'0'.repeat(64),'e'.repeat(32),sockets);expect(wrong.messages).toHaveLength(0)
+    const wrong=await openPeer(broker)
+    const proof=await challengePeer(wrong,broker.setup.token)
+    wrong.send({...proof,proof:(proof.proof[0]==='0'?'1':'0')+proof.proof.slice(1)})
+    await wait(()=>wrong.socket.destroyed)
+    expect(wrong.messages.map(m=>m.type)).toEqual(['bridge-challenge'])
     const first=await connect(broker,broker.setup.token,'a'.repeat(32),sockets),second=await connect(broker,broker.setup.token,'b'.repeat(32),sockets)
     broker.select('a'.repeat(32))
     db.prepare("INSERT INTO projects(id,source,external_id,url,title,first_seen_at,last_seen_at,discovery_kind,created_at,updated_at) VALUES(1,'mostaql','1','https://mostaql.com/project/1','Fixture','now','now','initial','now','now')").run()
@@ -95,12 +216,12 @@ it.skipIf(process.platform!=='win32')('authenticates, isolates selected clients,
   }finally{broker.dispose();for(const socket of sockets)socket.destroy();db.close()}
 })
 
-it.skipIf(process.platform!=='win32')('draft mode sends the saved text and settings',async()=>{
-  const root=mkdtempSync(join(tmpdir(),'rased-broker-quick-opts-')),db=openDatabase(join(root,'db'))
+it('draft mode sends the saved text and settings',async()=>{
+  const root=tempRoot('rased-broker-quick-opts-'),db=tempDb(root)
   applyMigrations(db)
   const settings=defaultSettings()
   settings.quickApply={enabled:true,template:'Private template',budgetPositionPercent:50,extraDays:1}
-  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit')
+  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit');brokers.push(broker)
   const sockets:Socket[]=[]
   try{
     await broker.start();broker.setup.installed=true;broker.setup.registered=true
@@ -123,12 +244,12 @@ it.skipIf(process.platform!=='win32')('draft mode sends the saved text and setti
   }finally{broker.dispose();for(const socket of sockets)socket.destroy();db.close()}
 })
 
-it.skipIf(process.platform!=='win32')('edited draft after editor save -> text-changed',async()=>{
-  const root=mkdtempSync(join(tmpdir(),'rased-broker-text-changed-')),db=openDatabase(join(root,'db'))
+it('edited draft after editor save -> text-changed',async()=>{
+  const root=tempRoot('rased-broker-text-changed-'),db=tempDb(root)
   applyMigrations(db)
   const settings=defaultSettings()
   settings.quickApply={enabled:true,template:'Private template',budgetPositionPercent:50,extraDays:1}
-  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit')
+  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit');brokers.push(broker)
   const sockets:Socket[]=[]
   try{
     await broker.start();broker.setup.installed=true;broker.setup.registered=true
@@ -144,12 +265,12 @@ it.skipIf(process.platform!=='win32')('edited draft after editor save -> text-ch
   }finally{broker.dispose();for(const socket of sockets)socket.destroy();db.close()}
 })
 
-it.skipIf(process.platform!=='win32')('deleted draft -> text-missing',async()=>{
-  const root=mkdtempSync(join(tmpdir(),'rased-broker-text-missing-')),db=openDatabase(join(root,'db'))
+it('deleted draft -> text-missing',async()=>{
+  const root=tempRoot('rased-broker-text-missing-'),db=tempDb(root)
   applyMigrations(db)
   const settings=defaultSettings()
   settings.quickApply={enabled:true,template:'Private template',budgetPositionPercent:50,extraDays:1}
-  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit')
+  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit');brokers.push(broker)
   const sockets:Socket[]=[]
   try{
     await broker.start();broker.setup.installed=true;broker.setup.registered=true
@@ -162,12 +283,12 @@ it.skipIf(process.platform!=='win32')('deleted draft -> text-missing',async()=>{
   }finally{broker.dispose();for(const socket of sockets)socket.destroy();db.close()}
 })
 
-it.skipIf(process.platform!=='win32')('draft too long -> text-too-long',async()=>{
-  const root=mkdtempSync(join(tmpdir(),'rased-broker-text-too-long-')),db=openDatabase(join(root,'db'))
+it('draft too long -> text-too-long',async()=>{
+  const root=tempRoot('rased-broker-text-too-long-'),db=tempDb(root)
   applyMigrations(db)
   const settings=defaultSettings()
   settings.quickApply={enabled:true,template:'Private template',budgetPositionPercent:50,extraDays:1}
-  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit')
+  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit');brokers.push(broker)
   const sockets:Socket[]=[]
   try{
     await broker.start();broker.setup.installed=true;broker.setup.registered=true
@@ -182,12 +303,12 @@ it.skipIf(process.platform!=='win32')('draft too long -> text-too-long',async()=
   }finally{broker.dispose();for(const socket of sockets)socket.destroy();db.close()}
 })
 
-it.skipIf(process.platform!=='win32')('PrepareJob above the frame limit is rejected by the broker',async()=>{
-  const root=mkdtempSync(join(tmpdir(),'rased-broker-frame-large-')),db=openDatabase(join(root,'db'))
+it('PrepareJob above the frame limit is rejected by the broker',async()=>{
+  const root=tempRoot('rased-broker-frame-large-'),db=tempDb(root)
   applyMigrations(db)
   const settings=defaultSettings()
   settings.quickApply={enabled:true,template:'Private template',budgetPositionPercent:50,extraDays:1}
-  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit')
+  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit');brokers.push(broker)
   const sockets:Socket[]=[]
   try{
     await broker.start();broker.setup.installed=true;broker.setup.registered=true
@@ -222,12 +343,12 @@ it.skipIf(process.platform!=='win32')('PrepareJob above the frame limit is rejec
   }finally{broker.dispose();for(const socket of sockets)socket.destroy();db.close()}
 })
 
-it.skipIf(process.platform!=='win32')('quick without options sends generic template',async()=>{
-  const root=mkdtempSync(join(tmpdir(),'rased-broker-no-opts-')),db=openDatabase(join(root,'db'))
+it('quick without options sends generic template',async()=>{
+  const root=tempRoot('rased-broker-no-opts-'),db=tempDb(root)
   applyMigrations(db)
   const settings=defaultSettings()
   settings.quickApply={enabled:true,template:'Private template',budgetPositionPercent:50,extraDays:1}
-  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit')
+  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit');brokers.push(broker)
   const sockets:Socket[]=[]
   try{
     await broker.start();broker.setup.installed=true;broker.setup.registered=true
@@ -245,12 +366,12 @@ it.skipIf(process.platform!=='win32')('quick without options sends generic templ
   }finally{broker.dispose();for(const socket of sockets)socket.destroy();db.close()}
 })
 
-it.skipIf(process.platform!=='win32')('second quick while job active -> busy',async()=>{
-  const root=mkdtempSync(join(tmpdir(),'rased-broker-busy-')),db=openDatabase(join(root,'db'))
+it('second quick while job active -> busy',async()=>{
+  const root=tempRoot('rased-broker-busy-'),db=tempDb(root)
   applyMigrations(db)
   const settings=defaultSettings()
   settings.quickApply={enabled:true,template:'Private template',budgetPositionPercent:50,extraDays:1}
-  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit')
+  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit');brokers.push(broker)
   const sockets:Socket[]=[]
   try{
     await broker.start();broker.setup.installed=true;broker.setup.registered=true
@@ -267,9 +388,9 @@ it.skipIf(process.platform!=='win32')('second quick while job active -> busy',as
   }finally{broker.dispose();for(const socket of sockets)socket.destroy();db.close()}
 })
 it('reserves the broker against notification activation and template jobs until the owner releases it',async()=>{
-  const root=mkdtempSync(join(tmpdir(),'rased-broker-reserved-')),db=openDatabase(join(root,'db')),settings=defaultSettings(),sockets:Socket[]=[]
+  const root=tempRoot('rased-broker-reserved-'),db=tempDb(root),settings=defaultSettings(),sockets:Socket[]=[]
   settings.quickApply={enabled:true,template:'Template',budgetPositionPercent:50,extraDays:1}
-  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit')
+  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit');brokers.push(broker)
   try{
     await broker.start();broker.setup.installed=true;broker.setup.registered=true
     const peer=await connect(broker,broker.setup.token,'a'.repeat(32),sockets)
@@ -288,10 +409,10 @@ it('reserves the broker against notification activation and template jobs until 
   }finally{broker.dispose();for(const socket of sockets)socket.destroy();db.close()}
 })
 it('cancellation during Chrome launch cannot revive its job or cancel a later job',async()=>{
-  const root=mkdtempSync(join(tmpdir(),'rased-broker-launch-')),db=openDatabase(join(root,'db')),settings=defaultSettings(),sockets:Socket[]=[]
+  const root=tempRoot('rased-broker-launch-'),db=tempDb(root),settings=defaultSettings(),sockets:Socket[]=[]
   settings.quickApply={enabled:true,template:'Template',budgetPositionPercent:50,extraDays:1}
   let rejectLaunch!:(reason:Error)=>void
-  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,()=>new Promise((_resolve,reject)=>{rejectLaunch=reject}),'com.rased.quick_apply_unit')
+  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,()=>new Promise((_resolve,reject)=>{rejectLaunch=reject}),'com.rased.quick_apply_unit');brokers.push(broker)
   try{
     await broker.start();broker.setup.installed=true;broker.setup.registered=true
     const first=await connect(broker,broker.setup.token,'a'.repeat(32),sockets)
@@ -314,12 +435,12 @@ it('cancellation during Chrome launch cannot revive its job or cancel a later jo
 })
 
 it.each(['consent','acceptance','cancel'])('cancels an Assistant job after launch resolves and before Chrome reconnects on %s withdrawal',async action=>{
-  const root=mkdtempSync(join(tmpdir(),'rased-broker-assistant-owner-')),db=openDatabase(join(root,'db')),settings=defaultSettings(),sockets:Socket[]=[]
+  const root=tempRoot('rased-broker-assistant-owner-'),db=tempDb(root),settings=defaultSettings(),sockets:Socket[]=[]
   settings.quickApply={enabled:true,template:'Template',budgetPositionPercent:50,extraDays:1}
   const launch=vi.fn(async()=>undefined),ai={cancelStanding:vi.fn()}
-  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,launch,'com.rased.quick_apply_unit')
+  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,launch,'com.rased.quick_apply_unit');brokers.push(broker)
   let allowed=true
-  const assistant=new QuickAssistant(db,ai as unknown as AiService,broker,()=>allowed,()=>undefined)
+  const assistant=new QuickAssistant(db,ai as unknown as AiService,broker,()=>allowed,()=>undefined);assistants.push(assistant)
   try{
     await broker.start();broker.setup.installed=true;broker.setup.registered=true
     const clientId='a'.repeat(32),first=await connect(broker,broker.setup.token,clientId,sockets)
@@ -340,12 +461,9 @@ it.each(['consent','acceptance','cancel'])('cancels an Assistant job after launc
     assistant.cancel(action==='cancel'?owner:undefined)
     expect(broker.status().lastJob?.phase).toBe('cancelled')
     expect(ai.cancelStanding).toHaveBeenCalledWith(owner)
-    const socket=createConnection(broker.setup.pipe),messages:Record<string,unknown>[]=[];sockets.push(socket)
-    const reader=new FrameReader(v=>messages.push(v as Record<string,unknown>))
-    socket.on('data',b=>reader.push(b));socket.on('error',()=>undefined)
-    await new Promise<void>(resolve=>socket.once('connect',resolve))
-    socket.write(encodeFrame({type:'bridge-auth',token:broker.setup.token}))
-    await wait(()=>messages.some(m=>m.type==='bridge-ready'))
+    const peer=await openPeer(broker),{socket,messages}=peer
+    sockets.push(socket)
+    await authenticate(peer,broker.setup.token)
     socket.write(encodeFrame({type:'hello',clientId,token,version:EXTENSION_VERSION,protocol:PROTOCOL_VERSION}))
     await wait(()=>messages.some(m=>m.type==='connected'))
     await new Promise(resolve=>setTimeout(resolve,50))

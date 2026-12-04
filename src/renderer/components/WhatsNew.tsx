@@ -12,7 +12,7 @@ import '../styles/whats-new.css'
 export function WhatsNewAccess({ settings, patchSettings, children }: {
   settings: AppSettings
   patchSettings: (patch: Partial<AppSettings>) => Promise<void>
-  children: (open: (() => void) | null, visible: boolean) => React.ReactNode
+  children: (open: (() => void) | null, visible: boolean, pending: boolean) => React.ReactNode
 }): React.ReactElement {
   const [version, setVersion] = React.useState<string | null>(null)
   const [manual, setManual] = React.useState(false)
@@ -25,7 +25,7 @@ export function WhatsNewAccess({ settings, patchSettings, children }: {
   const entries = manual ? latestEntries : version ? selectWhatsNew(settings.whatsNewSeen, version) : []
   const visible = !!version && entries.length > 0
   return <>
-    {children(latestEntries.length ? () => setManual(true) : null, visible)}
+    {children(latestEntries.length ? () => setManual(true) : null, visible, version === null || visible)}
     {version && visible && <WhatsNewDialog lang={settings.language} version={version} entries={entries} onDone={async () => {
       await patchSettings({ whatsNewSeen: version })
       setManual(false)

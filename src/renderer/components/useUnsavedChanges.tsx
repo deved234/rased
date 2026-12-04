@@ -10,11 +10,9 @@ export function useUnsavedChanges(dirty: boolean, ar: boolean, save: () => Promi
   const [open, setOpen] = React.useState(false)
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState(false)
-  React.useEffect(() => enabled ? registerNavigationBlocker(proceed => {
-    if (!current.current.dirty) return true
+  React.useEffect(() => enabled ? registerNavigationBlocker(() => current.current.dirty, proceed => {
     if (!pending.current) pending.current = proceed
     setOpen(true)
-    return false
   }) : undefined, [enabled])
   const finish = (): void => {
     const proceed = pending.current

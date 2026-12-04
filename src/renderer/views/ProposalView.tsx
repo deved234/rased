@@ -7,6 +7,7 @@ import type { ProfileSet } from '@shared/proposalProfiles.js'
 import type { ProposalDraft, ProposalPreview } from '@shared/proposals.js'
 import { AI_PROPOSAL_PLATFORM, isAiProposalSource } from '@shared/proposals.js'
 import { sourceAllowed } from '@shared/extension/protocol.js'
+import { quickApplySupported } from '@shared/quickApply.js'
 import { sourceName } from '../sourceCopy.js'
 
 import { AI_NAMES, aiErrorText, defaultAiSettings, sanitizeSelection, type AiSelection, type AiSetup } from '@shared/ai.js'
@@ -114,7 +115,7 @@ export function ProposalView({ lang, projectId }: { lang: Lang; projectId: numbe
   }
   const source = preview?.source ?? projectSource
   const platform = source && isAiProposalSource(source) ? source : null
-  const chromePrep = !!platform && sourceAllowed(platform) && rased.platform === 'win32'
+  const chromePrep = !!platform && sourceAllowed(platform) && quickApplySupported(rased.platform)
 
   return <div className="proposal-page">
     <button className="btn ghost sm" onClick={() => go({ name: 'project', id: projectId })}>{ar ? 'المشروع →' : '← Project'}</button>

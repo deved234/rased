@@ -1,13 +1,15 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
-import { createServer, type Server, type Socket } from 'node:net'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { createConnection, createServer, type Server, type Socket } from 'node:net'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import type { Db } from '../../storage/db.js'
 import { getSettingRaw, setSettingRaw } from '../../storage/repositories.js'
 import { claimExtensionTicket, issueExtensionTicket, storedExtensionTicket, updateExtensionJob } from '../../storage/extensionJobs.js'
 import { getProjectById } from '../../storage/repositories.js'
 import { EXTENSION_VERSION, PROTOCOL_VERSION, nonce, secret, record, phases, sourceAllowed, projectDestination, type ExtensionStatus, type PrepareJob, type JobPhase } from '../../shared/extension/protocol.js'
 import type { AppSettings } from '../../shared/types.js'
+import { bridgeAddress } from './address.js'
+import { answerChallenge, verifyProof } from './bridgeAuth.js'
 import { FrameReader, encodeFrame } from './framing.js'
 import { ExtensionSetup } from './setup.js'
 import { protectExtensionDirectory } from './protect.js'
@@ -18,10 +20,35 @@ interface Paired { id:string; label:string; hash:string; version:string }
 interface Peer { socket:Socket; id?:string; approved:boolean }
 const hash=(v:string)=>createHash('sha256').update(v).digest('hex')
 const equal=(a:string,b:string)=>a.length===b.length && timingSafeEqual(Buffer.from(a),Buffer.from(b))
+async function prepareUnixSocket(socketPath:string):Promise<void> {
+  const dir=dirname(socketPath),uid=process.getuid?.()??0
+  mkdirSync(dir,{recursive:true,mode:0o700})
+  const dirStat=lstatSync(dir)
+  if(dirStat.isSymbolicLink()||!dirStat.isDirectory()||dirStat.uid!==uid)throw Error('unsafe-socket-dir')
+  chmodSync(dir,0o700)
+  let existing:ReturnType<typeof lstatSync>|null=null
+  try{existing=lstatSync(socketPath)}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e}
+  if(!existing)return
+  if(!existing.isSocket())throw Error('unsafe-socket-path')
+  const alive=await new Promise<boolean>((resolve,reject)=>{
+    const probe=createConnection(socketPath)
+    const timer=setTimeout(()=>{probe.destroy();resolve(true)},1000)
+    probe.once('connect',()=>{clearTimeout(timer);probe.destroy();resolve(true)})
+    probe.once('error',(err:NodeJS.ErrnoException)=>{clearTimeout(timer);probe.destroy();if(err.code==='ECONNREFUSED'||err.code==='ENOENT')resolve(false);else reject(err)})
+  })
+  if(alive)throw Error('bridge-already-running')
+  try{
+    const current=lstatSync(socketPath)
+    if(!current.isSocket()||current.dev!==existing.dev||current.ino!==existing.ino)throw Error('unsafe-socket-path')
+    unlinkSync(socketPath)
+  }catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e}
+}
 export class ExtensionBroker {
   readonly setup:ExtensionSetup
   private server:Server|null=null
   private peers=new Set<Peer>()
+  private extensionSeen=false
+  private setupWork:Promise<void>|null=null
   private paired:Paired[]=[]
   private selected:string|null=null
   private pending=new Map<string,{peer:Peer;code:string;expiresAt:number}>()
@@ -30,14 +57,16 @@ export class ExtensionBroker {
   private reservation:string|null=null
   private closed=false
   private expiryTimer:NodeJS.Timeout|null=null
+  private hostRetry:NodeJS.Timeout|null=null
+  private hostWork:Promise<unknown>|null=null
   protocolReady=false
-  constructor(private db:Db,root:string,assets:string,private settings:()=>AppSettings,private changed:()=>void,private launch:()=>Promise<void>,hostName?:string) {
+  constructor(private db:Db,root:string,assets:string,private settings:()=>AppSettings,private changed:()=>void,private launch:()=>Promise<void>,hostName?:string,nativeHostsDir?:string) {
     protectExtensionDirectory(root)
     const tokenFile=join(root,'bridge-token')
     let token=existsSync(tokenFile)?readFileSync(tokenFile,'utf8'):''
     if(!secret(token)){token=randomBytes(32).toString('hex');writeFileSync(tokenFile,token)}
-    const pipe=`\\\\.\\pipe\\rased-extension-${hash(root).slice(0,24)}`
-    this.setup=new ExtensionSetup(root,assets,pipe,token,hostName)
+    const pipe=bridgeAddress(root)
+    this.setup=new ExtensionSetup(root,assets,pipe,token,hostName,nativeHostsDir)
     try{const cfg=JSON.parse(getSettingRaw(db,'extension-pairing')??'{}') as {clients:Paired[];selected:string|null};this.paired=(cfg.clients??[]).filter(p=>nonce(p.id)&&secret(p.hash)&&typeof p.label==='string').slice(0,10);this.selected=this.paired.some(p=>p.id===cfg.selected)?cfg.selected:null}catch{ /* invalid local config */ }
     // Unsent leases can be retried on an explicit click. Uncertain handoffs are
     // cancelled instead of replaying a possibly completed form write.
@@ -46,20 +75,37 @@ export class ExtensionBroker {
   }
   async start():Promise<void> {
     await this.setup.inspect()
+    await this.refreshHost()
+    if(process.platform!=='win32')await prepareUnixSocket(this.setup.pipe)
     this.server=createServer(socket=>{
       if(this.peers.size>=32){socket.destroy();return}
       const peer:Peer={socket,approved:false};this.peers.add(peer)
+      let exchange:ReturnType<typeof answerChallenge>=null
       let authenticated=false
       const deadline=setTimeout(()=>socket.destroy(),5000)
       const reader=new FrameReader(v=>{
-        if(!authenticated){if(!record(v)||v.type!=='bridge-auth'||!secret(v.token)||!equal(v.token,this.setup.token)){socket.destroy();return}authenticated=true;clearTimeout(deadline);this.send(peer,{type:'bridge-ready'});return}
-        try{this.receive(peer,v)}catch{socket.destroy()}
+        if(!exchange){
+          exchange=answerChallenge(this.setup.token,v)
+          if(!exchange)throw Error('invalid-bridge-hello')
+          this.send(peer,exchange.challenge)
+          return
+        }
+        if(!authenticated){
+          if(!verifyProof(this.setup.token,exchange.hostNonce,exchange.challenge.nonce,v))throw Error('invalid-bridge-proof')
+          authenticated=true
+          clearTimeout(deadline)
+          this.send(peer,{type:'bridge-ready'})
+          return
+        }
+        this.receive(peer,v)
       })
       socket.on('data',b=>{try{reader.push(b)}catch{socket.destroy()}})
       socket.on('error',()=>undefined)
       socket.on('close',()=>{clearTimeout(deadline);this.peers.delete(peer);for(const [id,p] of this.pending)if(p.peer===peer)this.pending.delete(id);if(this.job?.sent&&this.job.clientId===peer.id)this.finish('failed','connection-lost');this.changed()})
     })
     await new Promise<void>((resolve,reject)=>{this.server!.once('error',reject);this.server!.listen(this.setup.pipe,resolve)})
+    // Node removes the Unix socket it bound when the server closes.
+    if(process.platform!=='win32')chmodSync(this.setup.pipe,0o600)
     this.server.on('error',()=>{this.setup.error='bridge-unavailable';this.changed()})
     this.expiryTimer=setInterval(()=>{for(const [id,p] of this.pending)if(p.expiresAt<Date.now()){this.pending.delete(id);this.send(p.peer,{type:'pair-expired'});this.changed()}},1000)
     this.expiryTimer.unref()
@@ -72,9 +118,15 @@ export class ExtensionBroker {
       if(!nonce(v.clientId)||v.protocol!==PROTOCOL_VERSION||v.version!==EXTENSION_VERSION)throw Error('incompatible-extension')
       if(peer.id&&peer.id!==v.clientId)throw Error('changed-client')
       peer.id=v.clientId
+      this.extensionSeen=true
       const known=this.paired.find(p=>p.id===v.clientId)
       peer.approved=!!(known&&secret(v.token)&&equal(hash(v.token),known.hash))
-      if(peer.approved){for(const other of this.peers)if(other!==peer&&other.id===peer.id)other.socket.destroy();this.send(peer,{type:'connected',language:this.settings().language});this.deliver()}
+      if(peer.approved){
+        for(const other of this.peers)if(other!==peer&&other.id===peer.id)other.socket.destroy()
+        if(known&&known.version!==v.version){known.version=v.version;this.persist()}
+        this.send(peer,{type:'connected',language:this.settings().language})
+        this.deliver()
+      }
       else this.send(peer,{type:'unpaired'})
       this.changed();return
     }
@@ -104,12 +156,23 @@ export class ExtensionBroker {
   select(id:string):boolean {if(!this.paired.some(p=>p.id===id))return false;this.cancel();this.selected=id;this.persist();return true}
   revoke(id:string):boolean {this.cancel();this.paired=this.paired.filter(p=>p.id!==id);for(const p of this.peers)if(p.id===id){this.send(p,{type:'revoked'});p.approved=false}if(this.selected===id)this.selected=null;this.persist();return true}
   available():boolean {return this.setup.installed&&this.setup.registered&&!!this.selected}
-  status():ExtensionStatus {return {installed:this.setup.installed,registered:this.setup.registered,folder:this.setup.folder,extensionVersion:EXTENSION_VERSION,clients:this.paired.map(p=>({id:p.id,label:p.label,version:p.version,selected:p.id===this.selected,connected:[...this.peers].some(x=>x.approved&&x.id===p.id)})),pairing:[...this.pending].map(([id,p])=>({id,code:p.code,expiresAt:p.expiresAt})),selectedId:this.selected,lastJob:this.last,protocolReady:this.protocolReady,error:this.setup.error}}
-  async prepare():Promise<void>{if(this.job)throw Error('busy');await this.setup.prepare();this.changed()}
+  status():ExtensionStatus {
+    const clients=this.paired.map(p=>({id:p.id,label:p.label,version:p.version,selected:p.id===this.selected,connected:[...this.peers].some(x=>x.approved&&x.id===p.id)}))
+    return {installed:this.setup.installed,registered:this.setup.registered,extensionSeen:this.extensionSeen||clients.some(p=>p.connected),folder:this.setup.folder,extensionVersion:EXTENSION_VERSION,clients,pairing:[...this.pending].map(([id,p])=>({id,code:p.code,expiresAt:p.expiresAt})),selectedId:this.selected,lastJob:this.last,protocolReady:this.protocolReady,error:this.setup.error}
+  }
+  async prepare():Promise<void>{
+    if(this.closed||this.job||this.reservation)throw Error('busy')
+    await this.hostWork?.catch(()=>undefined)
+    this.setupWork??=this.setup.prepare().finally(()=>{
+      this.setupWork=null
+      if(!this.closed)this.changed()
+    })
+    await this.setupWork
+  }
   ticket(id:number):string|null {return this.available()&&this.settings().quickApply.enabled&&sourceAllowed(getProjectById(this.db,id)?.source)?issueExtensionTicket(this.db,id):null}
   preflight(id:number, owner?:string):QuickApplyResult {
     if(this.closed||!this.available())return {ok:false,error:'not-ready'}
-    if(this.job||(this.reservation!==null&&this.reservation!==owner))return {ok:false,error:'busy'}
+    if(this.setupWork||this.job||(this.reservation!==null&&this.reservation!==owner))return {ok:false,error:'busy'}
     if(!this.settings().quickApply.enabled)return {ok:false,error:'disabled'}
     const project=getProjectById(this.db,id)
     if(!project)return {ok:false,error:'invalid-project'}
@@ -117,14 +180,14 @@ export class ExtensionBroker {
     if(!projectDestination(project.url,project.source,project.externalId))return {ok:false,error:'invalid-project'}
     return {ok:true}
   }
-  reserve(owner:string):boolean {if(this.closed||this.job||this.reservation)return false;this.reservation=owner;return true}
+  reserve(owner:string):boolean {if(this.closed||this.setupWork||this.job||this.reservation)return false;this.reservation=owner;return true}
   release(owner:string):void {if(this.reservation===owner)this.reservation=null}
   ownsJob(owner:string):boolean {return this.job?.owner===owner}
   cancelOwned(owner:string):void {if(this.job?.owner===owner)this.cancel();this.release(owner)}
   async activate(ticket:string, mode:QuickTextSource='template', expectedText?:string, owner?:string):Promise<QuickApplyResult> {
     if(!validQuickMode(mode))return {ok:false,error:'invalid-project'}
     if(this.closed||!this.available())return {ok:false,error:'not-ready'}
-    if(this.job||(this.reservation!==null&&this.reservation!==owner))return {ok:false,error:'busy'}
+    if(this.setupWork||this.job||(this.reservation!==null&&this.reservation!==owner))return {ok:false,error:'busy'}
     if(!this.settings().quickApply.enabled)return {ok:false,error:'disabled'}
     const row=claimExtensionTicket(this.db,ticket)
     if(!row){
@@ -191,6 +254,24 @@ export class ExtensionBroker {
     for(const p of this.peers)if(p.approved&&p.id===job.clientId)this.send(p,{type:'cancel',requestId:job.message.requestId})
     this.job=null;this.changed()
   }
+  // Replace a helper left by an older version; retry while Chrome holds it open.
+  private async refreshHost():Promise<void> {
+    if(this.hostRetry){clearTimeout(this.hostRetry);this.hostRetry=null}
+    if(this.closed)return
+    // Never overlap a user-started Prepare; try again shortly instead.
+    const retry=(ms:number)=>{if(this.closed)return;this.hostRetry=setTimeout(()=>void this.refreshHost(),ms);this.hostRetry.unref()}
+    if(this.setupWork){retry(5000);return}
+    let failed=false
+    try{this.hostWork=this.setup.refreshHost();await this.hostWork}catch{failed=true}finally{this.hostWork=null}
+    if(this.closed)return
+    const pending=this.setup.error==='host-update-pending'
+    if(failed){this.setup.error='host-update-pending';retry(60000)}else if(pending)this.setup.error=undefined
+    if(failed!==pending)try{this.changed()}catch{ /* status listeners must not break the bridge */ }
+  }
   cancel():void {this.finish('cancelled','user-cancelled')}
-  dispose():void {this.cancel();this.closed=true;if(this.expiryTimer)clearInterval(this.expiryTimer);for(const p of this.peers)p.socket.destroy();this.server?.close()}
+  dispose():void {
+    this.cancel();this.closed=true;if(this.expiryTimer)clearInterval(this.expiryTimer);if(this.hostRetry)clearTimeout(this.hostRetry);for(const p of this.peers)p.socket.destroy()
+    // Closing the server removes its Unix socket and leaves the private directory in place.
+    this.server?.close()
+  }
 }

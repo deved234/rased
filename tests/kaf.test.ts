@@ -18,9 +18,20 @@ const list = readFileSync('tests/fixtures/kaf-list.html', 'utf8')
 const detail = readFileSync('tests/fixtures/kaf-detail.html', 'utf8')
 const page = (ids: number[], next = false): string => '<div id="projects">' + ids.map(id => `<div class="project-box"><a href="https://kafiil.com/project/${id}-sample">React ${id}<span class="tag">مفتوح</span></a><span><i class="far fa-clock"></i>منذ دقيقة</span><p class="price">$25 - $50</p><p class="info-content">وصف تجريبي</p></div>`).join('') + '</div>' + (next ? '<a page="2">2</a><a page="3">3</a><a page="4">4</a><a page="5">5</a><a page="6">6</a>' : '')
 const htmlResponse = (text: string, status = 200, headers = {}): Response => new Response(text, { status, headers: { 'content-type': 'text/html', ...headers } })
-let db: Db, dir: string
-const database = (): Db => { dir = mkdtempSync(join(tmpdir(), 'rased-kaf-unit-')); db = openDatabase(join(dir, 'test.db')); return db }
-afterEach(() => { vi.useRealTimers(); if (db?.isOpen) db.close(); if (dir) rmSync(dir, { recursive: true, force: true }) })
+let db: Db
+const dbs: Db[] = [], dirs: string[] = []
+const database = (): Db => {
+  const dir = mkdtempSync(join(tmpdir(), 'rased-kaf-unit-'))
+  dirs.push(dir)
+  db = openDatabase(join(dir, 'test.db'))
+  dbs.push(db)
+  return db
+}
+afterEach(() => {
+  vi.useRealTimers()
+  for (const d of dbs.splice(0)) if (d.isOpen) d.close()
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+})
 const opts = (nowMs: number, checkpoint: { anchorIds: string[]; cursor: number } | null = null) => ({ nowMs, checkpoint, settings: defaultSettings(), runId: 'test', durationMs: 30, firstPageIds: ['300', '299'] })
 
 describe('KAF verified public content', () => {

@@ -109,7 +109,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest]
-        group: [core, data, ui]
+        group: [core, data, ui, quick-apply]
         # Every test:* script except the Windows-only and excluded ones in
         # scripts/ci-coverage-check.mjs must appear in exactly one group.
         include:
@@ -119,6 +119,8 @@ jobs:
             suites: test:telemetry test:kaf test:data
           - group: ui
             suites: test:ui test:ai test:search test:project-facts
+          - group: quick-apply
+            suites: test:quick-apply test:extension
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -140,6 +142,9 @@ jobs:
           echo -n 'rased-ci' | gnome-keyring-daemon --unlock --components=secrets | tee -a "$GITHUB_ENV"
       - run: npm ci
       - run: node scripts/ensure-electron.mjs
+      - if: matrix.group == 'quick-apply'
+        name: Install Playwright Chromium
+        run: npx playwright-core install chromium
       - run: npm run build
       - name: Run ${{ matrix.suites }}
         shell: bash

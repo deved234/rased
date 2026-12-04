@@ -47,8 +47,14 @@ export function navigate(r: Route): void {
 }
 
 /** Alias kept short for call sites. */
-export function go(r: Route): void {
-  navigate(r)
+export function go(r: Route, options?: { skipIfDirty?: boolean; replace?: boolean }): void {
+  const hash = routeHash(r)
+  if (hash === acceptedHash) return
+  if (options?.skipIfDirty) {
+    if (!blocker?.isDirty()) commitHash(hash, options.replace)
+  } else {
+    requestAction(() => commitHash(hash, options?.replace))
+  }
 }
 
 export function currentRoute(): Route {
@@ -56,19 +62,22 @@ export function currentRoute(): Route {
 }
 
 let acceptedHash = typeof window !== 'undefined' ? (window.location.hash || '#/') : '#/'
-let blocker: ((proceed: () => void) => boolean) | null = null
-export function registerNavigationBlocker(fn: (proceed: () => void) => boolean): () => void {
-  blocker = fn
-  return () => { if (blocker === fn) blocker = null }
+let blocker: { isDirty: () => boolean; onBlocked: (proceed: () => void) => void } | null = null
+export function registerNavigationBlocker(isDirty: () => boolean, onBlocked: (proceed: () => void) => void): () => void {
+  const registration = { isDirty, onBlocked }
+  blocker = registration
+  return () => { if (blocker === registration) blocker = null }
 }
 export function requestAction(proceed: () => void): void {
-  if (!blocker || blocker(proceed)) proceed()
+  if (blocker?.isDirty()) blocker.onBlocked(proceed)
+  else proceed()
 }
-function commitHash(hash: string): void {
+function commitHash(hash: string, replace = false): void {
   if (hash === acceptedHash) return
   acceptedHash = hash
   if (typeof window !== 'undefined') {
-    window.history.pushState(null, '', hash)
+    if (replace) window.history.replaceState(null, '', hash)
+    else window.history.pushState(null, '', hash)
     window.dispatchEvent(new Event('rased-route'))
   }
 }

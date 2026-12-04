@@ -80,6 +80,17 @@
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
       "notarize": false,
+      "signIgnore": "/Contents/Resources/chrome-bridge/rased-chrome-host$",
+      "extraResources": [
+        {
+          "from": "resources/chrome-extension",
+          "to": "chrome-extension"
+        },
+        {
+          "from": "resources/chrome-bridge",
+          "to": "chrome-bridge"
+        }
+      ],
       "artifactName": "RASED-${version}-mac.${ext}"
     },
     "linux": {
@@ -103,6 +114,16 @@
       "synopsis": "Local desktop watcher for freelance opportunities",
       "description": "RASED (راصد) — local desktop watcher for freelance opportunities across supported platforms. No cloud backend or app account.",
       "maintainer": "RASED (deved234) <deved234@users.noreply.github.com>",
+      "extraResources": [
+        {
+          "from": "resources/chrome-extension",
+          "to": "chrome-extension"
+        },
+        {
+          "from": "resources/chrome-bridge",
+          "to": "chrome-bridge"
+        }
+      ],
       "artifactName": "RASED-${version}-linux-${arch}.${ext}"
     },
     "extraResources": [
@@ -166,7 +187,7 @@
     "build": "electron-vite build",
     "dev": "node scripts/run-desktop.mjs dev",
     "dist": "npm run build && electron-builder --win nsis --publish never",
-    "dist:mac": "npm run build && electron-builder --mac --publish never",
+    "dist:mac": "RASED_UNIVERSAL_HOST=1 npm run build && electron-builder --mac --publish never",
     "dist:linux": "npm run build && electron-builder --linux AppImage deb --publish never",
     "icons": "node scripts/generate-icons.mjs",
     "lint": "eslint src tests scripts extension native-host electron.vite.config.ts",
@@ -196,5 +217,5 @@
     "test:watch": "node scripts/project-watch-e2e.mjs",
     "test:network": "node scripts/network-e2e.mjs"
   },
-  "version": "0.14.0"
+  "version": "0.15.0"
 }

@@ -97,7 +97,8 @@ export function SettingsView({
   patchSettings: writeSettings,
   section,
   onSection,
-  onWhatsNew
+  onWhatsNew,
+  onWelcomeTour
 }: {
   lang: Lang
   settings: AppSettings
@@ -109,6 +110,7 @@ export function SettingsView({
   section: string | null
   onSection: (s: Section) => void
   onWhatsNew: (() => void) | null
+  onWelcomeTour: (opener: HTMLButtonElement) => void
 }): React.ReactElement {
   const [dataBusy, setDataBusy] = React.useState(false)
   const [saveError, setSaveError] = React.useState(false)
@@ -188,6 +190,9 @@ export function SettingsView({
               {sectionTitle(s, lang)}
             </button></React.Fragment>
           ))}
+          <button className="settings-nav-item" data-tour-launch="settings" onClick={event => onWelcomeTour(event.currentTarget)}>
+            {lang === 'ar' ? 'الجولة التعريفية' : 'Welcome tour'}
+          </button>
         </nav>
         <div className="settings-content">
         {saveError && <p className="field-err" role="alert">{lang === 'ar' ? 'تعذر حفظ الإعداد. حاول مرة أخرى؛ القيمة المحفوظة لم تتغير.' : 'Could not save the setting. Retry; the saved value has not changed.'}</p>}
@@ -620,7 +625,10 @@ export function SettingsView({
                 <h2 dir="ltr">RASED <span className="about-arabic" lang="ar">راصد</span></h2>
                 <p className="muted">{t.aboutDescription}</p>
                 <div className="meta about-version"><span>{t.aboutVersion}</span><strong className="tag num" dir="ltr">{appInfo?.version ?? '…'}</strong></div>
-                {onWhatsNew && <button className="btn" onClick={onWhatsNew}>{lang === 'ar' ? 'ما الجديد' : "What's new"}</button>}
+                <div className="row-actions">
+                  {onWhatsNew && <button className="btn" data-whats-new-launch onClick={onWhatsNew}>{lang === 'ar' ? 'ما الجديد' : "What's new"}</button>}
+                  <button className="btn" data-tour-launch="about" onClick={event => onWelcomeTour(event.currentTarget)}>{lang === 'ar' ? 'الجولة التعريفية' : 'Welcome tour'}</button>
+                </div>
               </div>
             </section>
             <section className="set-group about-developer" aria-labelledby="developer-name">
@@ -638,7 +646,7 @@ export function SettingsView({
                 <button className="btn" title={t.aboutBrowserHint} onClick={() => void openAboutLink('github')}>GitHub <Icon name="external" size={14} /></button>
               </div>
             </section>
-            <section className="set-group" aria-labelledby="about-community-title">
+            <section className="set-group" aria-labelledby="about-community-title" data-tour="community">
               <h3 id="about-community-title">{t.communityTitle}</h3>
               <p className="muted">{t.communityBody}</p>
               <div className="about-links">

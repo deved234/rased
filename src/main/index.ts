@@ -11,14 +11,14 @@ import { matchesKafKeywords } from '../collector/kaf.js'
 // The collector lives here (outside React). Renderer is display-only.
 
 import { randomUUID } from 'node:crypto'
-import { release as osRelease } from 'node:os'
+import { homedir, release as osRelease } from 'node:os'
 import { UpdateController } from './updates.js'
 import { testUpdater, testUpdaterMode } from './testHarness.js'
 import { createUpdaterPort } from './platform/updater.js'
 import { toTemplateBitmap } from './platform/trayTemplate.js'
 import { version as APP_VERSION } from '../../package.json'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { isAbsolute, join, relative, resolve } from 'node:path'
+import { accessSync, constants as fsConstants, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { delimiter, isAbsolute, join, relative, resolve } from 'node:path'
 import {
   app,
   BrowserWindow,
@@ -36,7 +36,7 @@ import {
 import { IPC } from '../shared/channels.js'
 import { TelemetryService, telemetryWorkerEntry } from './telemetry/service.js'
 import { telemetryConfig } from './telemetry/config.js'
-import { ANALYTICS_SUPPORT, UI_SURFACES, deviceContext, durationBucket, quickApplyTelemetryError } from '../shared/telemetry.js'
+import { ANALYTICS_SUPPORT, UI_SURFACES, deviceContext, durationBucket, isRendererFeature, quickApplyTelemetryError } from '../shared/telemetry.js'
 import type { SourceId } from '../shared/sources.js'
 import { repairLegacyDevShortcut, RASED_APP_ID, RASED_DEV_APP_ID, taskbarDetails } from './taskbar.js'
 import { backupError, DataBackupManager, isCorruptDatabaseError, recoverCorruptDatabase, recoverPendingRestore } from './dataBackup.js'
@@ -54,6 +54,7 @@ import {
   sanitizeFilterDefinition,
   sanitizeUserStatePatch,
   type AppSettings,
+  type AppSettingsPatch,
   type MutationResult,
   type ProjectQuery,
   type ProjectFull,
@@ -167,21 +168,44 @@ import { retireQuickBrowser } from './retireQuickBrowser.js'
 import { ExtensionBroker } from './extension/broker.js'
 import { parseExtensionTicket, nonce, record, EXTENSION_VERSION, type ExtensionStatus } from '../shared/extension/protocol.js'
 import { clipboard } from 'electron'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 
 let quickAssistant:QuickAssistant|null=null
 let extension:ExtensionBroker|null=null
 let extensionReady=false
 const pendingExtensionUrls=new Set<string>()
-function extensionSnapshot():ExtensionStatus{return extension ? {...extension.status(),assistant:quickAssistant?.status()??null} : {installed:false,registered:false,folder:join(app.getPath('userData'),'chrome-link','extension'),extensionVersion:EXTENSION_VERSION,clients:[],pairing:[],selectedId:null,lastJob:null,protocolReady:false,error:'bridge-unavailable'}}
+function extensionSnapshot():ExtensionStatus{return extension ? {...extension.status(),assistant:quickAssistant?.status()??null} : {installed:false,registered:false,extensionSeen:false,folder:join(app.getPath('userData'),'chrome-link','extension'),extensionVersion:EXTENSION_VERSION,clients:[],pairing:[],selectedId:null,lastJob:null,protocolReady:false,error:'bridge-unavailable'}}
 const execChrome=promisify(execFile)
 async function launchChrome(url='about:blank'):Promise<void> {
-  const candidates=[join(process.env['PROGRAMFILES']??'C:\\Program Files','Google','Chrome','Application','chrome.exe'),join(process.env['PROGRAMFILES(X86)']??'C:\\Program Files (x86)','Google','Chrome','Application','chrome.exe'),join(process.env['LOCALAPPDATA']??'','Google','Chrome','Application','chrome.exe')]
-  const executable=candidates.find(path=>{try{return statSync(path).isFile()}catch{return false}})
-  if(!executable)throw Error('chrome-unavailable')
   // Normal installed Chrome uses its own cookies. No debugging or profile access.
-  void execChrome(executable,[url],{windowsHide:true}).catch(()=>undefined)
+  if(process.platform==='win32'){
+    const candidates=[join(process.env['PROGRAMFILES']??'C:\\Program Files','Google','Chrome','Application','chrome.exe'),join(process.env['PROGRAMFILES(X86)']??'C:\\Program Files (x86)','Google','Chrome','Application','chrome.exe'),join(process.env['LOCALAPPDATA']??'','Google','Chrome','Application','chrome.exe')]
+    const executable=candidates.find(path=>{try{return statSync(path).isFile()}catch{return false}})
+    if(!executable)throw Error('chrome-unavailable')
+    void execChrome(executable,[url],{windowsHide:true}).catch(()=>undefined)
+    return
+  }
+  if(process.platform==='darwin'){
+    const found=['/Applications/Google Chrome.app',join(homedir(),'Applications','Google Chrome.app')].some(p=>{try{return statSync(p).isDirectory()}catch{return false}})
+    if(!found)throw Error('chrome-unavailable')
+    await execChrome('open',['-a','Google Chrome',url]).catch(()=>{throw Error('chrome-unavailable')})
+    return
+  }
+  if(process.platform==='linux'){
+    const names=['google-chrome-stable','google-chrome']
+    const pathDirs=(process.env['PATH']??'').split(delimiter).filter(Boolean)
+    const candidates=[...names.flatMap(name=>[...pathDirs.map(dir=>resolve(dir,name)),join('/usr/bin',name)]),'/opt/google/chrome/chrome']
+    const executable=candidates.find(path=>{try{accessSync(path,fsConstants.X_OK);return statSync(path).isFile()}catch{return false}})
+    if(!executable)throw Error('chrome-unavailable')
+    const child=spawn(executable,[url],{detached:true,stdio:'ignore'})
+    await new Promise<void>((resolve,reject)=>{
+      child.once('error',()=>reject(Error('chrome-unavailable')))
+      child.once('spawn',()=>{child.unref();resolve()})
+    })
+    return
+  }
+  throw Error('chrome-unavailable')
 }
 async function activateExtensionUrl(raw:string):Promise<void> {
   if (!IS_PACKAGED) raw = raw.replace(/^rased-dev:/, 'rased:')
@@ -570,7 +594,7 @@ function showToast(title: string, body: string, onClick: () => void, url: string
     ? browserToastXml(title, body, url, IS_PACKAGED ? join(process.resourcesPath, 'branding', 'icon.png') : iconPath('icon.png'), supportsUrgentToasts(process.platform, osRelease()),quickLink?{link:quickLink,language:settings.language}:undefined, activation)
     : undefined
   if (testHarness) {
-    testHarness.record('toast', { title, body, toastXml, urgency: 'critical' })
+    testHarness.record('toast', { title, body, toastXml, quickLink, urgency: 'critical' })
     measure('shown') // The isolated OS fixture acknowledges a successful show.
     // Simulate the OS protocol destination, not a native Windows mouse click.
     if (activation) return notificationActivation.activate(activation).then(() => true)
@@ -587,7 +611,11 @@ function showToast(title: string, body: string, onClick: () => void, url: string
       }
     }
     try {
-      const n = new Notification({ title, body, silent: true, icon: iconPath('icon.png'), toastXml, urgency: 'critical' })
+      const macQuickLink = process.platform === 'darwin' ? quickLink : undefined
+      const macActions = macQuickLink
+        ? [{ type: 'button' as const, text: settings.language === 'ar' ? 'جهّز العرض' : 'Prepare draft' }]
+        : undefined
+      const n = new Notification({ title, body, silent: true, icon: iconPath('icon.png'), toastXml, urgency: 'critical', ...(macActions ? { actions: macActions } : {}) })
       activeNotifications.add(n)
       if (activation) activeNotificationActivations.set(activation, n)
       const release = (): void => { activeNotifications.delete(n); if (activation) activeNotificationActivations.delete(activation) }
@@ -605,6 +633,12 @@ function showToast(title: string, body: string, onClick: () => void, url: string
         // by Windows. Neither may also open a URL through an instance callback.
         if (!toastXml) onClick()
       })
+      if (macQuickLink) {
+        n.once('action', () => {
+          release()
+          void activateExtensionUrl(macQuickLink)
+        })
+      }
       n.show()
       setTimeout(() => finish(true), 2000)
     } catch {
@@ -628,7 +662,7 @@ async function sendSingle(p: SinglePayload): Promise<boolean> {
     void openProjectById(id, true, url).then(result => {
       if (!result.ok) auditUi(`notification-browser-failed id=${id} ${result.error}`)
     })
-  }, url,extension?.protocolReady?extension.ticket(id)??undefined:undefined, id)
+  }, url,extension&&(process.platform==='darwin'||(process.platform==='win32'&&extension.protocolReady))?extension.ticket(id)??undefined:undefined, id)
 }
 
 function snapshotKhamsatHealth(): SourceHealth {
@@ -1945,6 +1979,11 @@ function registerIpc(): void {
   const proposalId = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0
   const proposalNotes = (value: unknown): value is string => typeof value === 'string' && value.length <= 2000
   ipcMain.handle(IPC.getExtensionStatus,event=>mainSender(event)?extensionSnapshot():null)
+  ipcMain.handle(IPC.featureUsed, (event, feature: unknown) => {
+    if (!mainSender(event) || !isRendererFeature(feature)) return { ok: false, error: 'bad-request' }
+    telemetry?.record('feature_used', { feature, outcome: 'success' })
+    return { ok: true }
+  })
   ipcMain.handle(IPC.quickApplyProject,async(event,v)=>{
     if(!mainSender(event))return{ok:false,error:'blocked'}
     if(!proposalId(v?.id)|| (v.mode!==undefined&&!validQuickMode(v.mode)) || (v.expectedText!==undefined&&(v.mode!=='draft'||typeof v.expectedText!=='string'||v.expectedText.length>12000)))return{ok:false,error:'invalid-project'}
@@ -1968,6 +2007,7 @@ function registerIpc(): void {
       if(v.action==='prepare'){await extension.prepare();return {ok:true}}
       if(v.action==='folder'){const error=await shell.openPath(extension.setup.folder);return {ok:!error}}
       if(v.action==='copy-path'){clipboard.writeText(extension.setup.folder);return {ok:true}}
+      if(v.action==='copy-extensions-url'){clipboard.writeText('chrome://extensions');return {ok:true}}
       if(v.action==='chrome-extensions'){await launchChrome('chrome://extensions/');return {ok:true}}
       if(v.action==='cancel'){extension.cancel();return {ok:true}}
       if(v.action==='approve'&&nonce(v.id)&&typeof v.code==='string'&&typeof v.label==='string')return {ok:extension.approve(v.id,v.code,v.label)}
@@ -2124,12 +2164,11 @@ function registerIpc(): void {
     return n
   })
   ipcMain.handle(IPC.getSettings, () => settings)
-  ipcMain.handle(IPC.updateSettings, (_e, patch: Partial<AppSettings>) => {
+  ipcMain.handle(IPC.updateSettings, (_e, patch: AppSettingsPatch) => {
     if (!localSender(_e)) throw new Error('untrusted-sender')
     if (patch?.quickApply !== undefined && !validQuickApply({ ...patch.quickApply, template: settings.quickApply.template })) throw new Error('invalid-quick-apply-settings')
     if(patch?.quickApply?.enabled&&!extension?.available())throw Error('extension-not-paired')
-    const p = (patch ?? {}) as Partial<AppSettings>
-    const next = mergeSettings(settings, p)
+    const next = mergeSettings(settings, patch ?? {})
     saveSettings(next)
     compactWin?.setAlwaysOnTop(next.ui.compactAlwaysOnTop)
     emitHealth()
@@ -2792,12 +2831,15 @@ async function boot(): Promise<void> {
   } catch {
     recordDiagnostic(db, { at: new Date().toISOString(), endpointKind: 'quick-apply', status: 'retirement-failed', durationMs: 0, itemCount: null, errorCategory: 'legacy-browser-cleanup-failed', detail: null })
   }
-  if (process.platform === 'win32') {
-    try{
-      extension=new ExtensionBroker(db,join(app.getPath('userData'),'chrome-link'),IS_PACKAGED?process.resourcesPath:join(__dirname,'../../resources'),()=>applicationAccessAllowed() ? settings : { ...settings, quickApply: { ...settings.quickApply, enabled: false } },extensionChanged,()=>launchChrome(),testHarness?'com.rased.quick_apply_integration':undefined)
-      await extension.start()
-    }catch{extension?.dispose();extension=null;auditUi('extension-bridge-unavailable')}
-  }
+  try{
+    const profile=app.getPath('userData'), requestedHostsDir=process.env['RASED_TEST_NATIVE_HOSTS_DIR']
+    const testNativeHostsDir=testHarness&&process.platform!=='win32'
+      ? requestedHostsDir&&isAbsolute(requestedHostsDir)&&insideTestProfile(profile,join(requestedHostsDir,'host.json'))
+        ? requestedHostsDir : join(profile,'NativeMessagingHosts')
+      : undefined
+    extension=new ExtensionBroker(db,join(app.getPath('userData'),'chrome-link'),IS_PACKAGED?process.resourcesPath:join(__dirname,'../../resources'),()=>applicationAccessAllowed() ? settings : { ...settings, quickApply: { ...settings.quickApply, enabled: false } },extensionChanged,()=>launchChrome(),testHarness?'com.rased.quick_apply_integration':undefined,testNativeHostsDir)
+    await extension.start()
+  }catch{extension?.dispose();extension=null;auditUi('extension-bridge-unavailable')}
   if(extension&&aiService)quickAssistant=new QuickAssistant(db,aiService,extension,applicationAccessAllowed,extensionChanged)
   if(settings.quickApply.enabled&&!extension?.available())saveSettings({...settings,quickApply:{...settings.quickApply,enabled:false}})
   if(!testHarness){

@@ -83,6 +83,7 @@ jobs:
       - name: Build configured macOS release with reviewed ingest token
         run: npm run dist:mac
         env:
+          RASED_UNIVERSAL_HOST: '1'
           RASED_ANALYTICS_BUILD_READY: 'true'
           RASED_ANALYTICS_BUILD_ENVIRONMENT: production
           RASED_ANALYTICS_BUILD_TOKEN: ${{ secrets.RASED_POSTHOG_PROJECT_TOKEN }}

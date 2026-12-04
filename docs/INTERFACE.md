@@ -1,5 +1,9 @@
 # Using the RASED interface
 
+## Welcome tour
+
+The welcome tour shows you where to search, save and follow projects, change alerts and find other features. RASED offers it once when you're new and once after What's New when you update to 0.15.0. You can skip it and come back anytime. Click **Welcome tour / الجولة التعريفية** at the top of **Settings**, or open **Settings → About** and click the same button there.
+
 ## Opportunities and preview
 
 Select an opportunity title or Preview to open the side panel. Its fixed footer provides full in-app details, the platform link and bookmarking. The platform button opens your normal browser. The side preview does not block the list at supported desktop widths; narrow layouts put card actions below the title. Enter or Space previews a focused card; Ctrl+Enter opens its platform URL.

@@ -93,6 +93,29 @@ export function verifyMetadata(platform, version, releaseDir = 'release') {
   return { metadataPath, abs, metadata, assets }
 }
 
+export function verifyQuickApplyResources(platform, resourcesDir) {
+  const hostName = platform === 'win' ? 'rased-chrome-host.exe' : 'rased-chrome-host'
+  const hostPath = resolve(resourcesDir, 'chrome-bridge', hostName)
+  const metaPath = resolve(resourcesDir, 'chrome-bridge', 'metadata.json')
+  const manifestPath = resolve(resourcesDir, 'chrome-extension', 'manifest.json')
+  for (const file of [hostPath, metaPath, manifestPath]) {
+    if (!existsSync(file)) throw Error(`Missing packaged Quick Apply resource for ${platform}: ${file}`)
+  }
+  const metadata = JSON.parse(readFileSync(metaPath, 'utf8'))
+  const expectedPlatform = { win: 'win32', mac: 'darwin', linux: 'linux' }[platform]
+  if (metadata?.platform !== expectedPlatform || metadata.arch !== (platform === 'mac' ? 'universal' : 'x64')) {
+    throw Error(`Quick Apply host platform/arch mismatch for ${platform}`)
+  }
+  const actualSha = createHash('sha256').update(readFileSync(hostPath)).digest('hex')
+  if (typeof metadata?.sha256 !== 'string' || metadata.sha256 !== actualSha) {
+    throw Error(`Quick Apply host sha256 mismatch for ${platform}`)
+  }
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  if (manifest?.manifest_version !== 3) {
+    throw Error(`Invalid Chrome extension manifest for ${platform}`)
+  }
+}
+
 export function verifyAsar(platform, releaseDir = 'release') {
   const { asar } = platformPaths(platform)
   const abs = resolve(releaseDir, asar.replace(/^release[\\/]/, ''))
@@ -103,12 +126,7 @@ export function verifyAsar(platform, releaseDir = 'release') {
   const mainPath = join('out', 'main', 'index.js')
   const main = files.includes(mainPath) ? require('@electron/asar').extractFile(abs, mainPath).toString() : ''
   if (main && PRIVATE_TOKEN_RE.test(main)) throw Error(`${asar}: private token pattern found in main bundle`)
-  if (platform !== 'win') {
-    const resourcesDir = resolve(abs, '..')
-    for (const forbidden of ['chrome-bridge', 'chrome-extension']) {
-      if (existsSync(resolve(resourcesDir, forbidden))) throw Error(`${asar}: ${platform} package must not contain ${forbidden}`)
-    }
-  }
+  verifyQuickApplyResources(platform, resolve(abs, '..'))
   return { asarPath: asar, abs, files }
 }
 

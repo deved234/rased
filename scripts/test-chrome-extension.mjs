@@ -1,33 +1,48 @@
 // Actual Chrome → native executable → named pipe → broker → Chrome content script.
-// Isolated profile, registry host namespace and intercepted HTTPS fixtures only.
+// Isolated profile, test native host registration and intercepted HTTPS fixtures only.
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { createRequire } from 'node:module'
-import { mkdtempSync,mkdirSync,cpSync,writeFileSync } from 'node:fs'
+import { mkdtempSync,mkdirSync,cpSync,rmSync,writeFileSync } from 'node:fs'
 import { join,resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { chromium } from 'playwright-core'
-const root=mkdtempSync(join(tmpdir(),'rased extension test ')),assets=join(root,'assets'),hostName='com.rased.quick_apply_test'
-mkdirSync(assets,{recursive:true});cpSync(join(process.env.RASED_BRIDGE_ASSETS||'resources','chrome-bridge'),join(assets,'chrome-bridge'),{recursive:true})
-const made=spawnSync(process.execPath,['scripts/build-extension.mjs'],{encoding:'utf8',env:{...process.env,RASED_EXTENSION_HOST:hostName,RASED_EXTENSION_OUTPUT:join(assets,'chrome-extension')}});if(made.status!==0)throw Error(made.stderr)
 await build({stdin:{contents:"export {ExtensionBroker} from './src/main/extension/broker.ts';export {openDatabase} from './src/storage/db.ts';export {defaultSettings} from './src/shared/types.ts';export {EXTENSION_ID} from './src/shared/extension/identity.ts';export {saveProposalDraft} from './src/storage/proposalDrafts.ts'",resolveDir:process.cwd()},bundle:true,platform:'node',format:'cjs',outfile:resolve('out/extension-test.cjs')})
 const {ExtensionBroker,openDatabase,defaultSettings,EXTENSION_ID,saveProposalDraft}=createRequire(import.meta.url)(resolve('out/extension-test.cjs'))
-const db=openDatabase(join(root,'test.db')),settings=defaultSettings()
+const windows=process.platform==='win32',settings=defaultSettings()
+// A short Unix path keeps the socket under the fixture root.
+const root=mkdtempSync(join(windows?tmpdir():'/tmp','rased-extension-test ')),assets=join(root,'assets'),hostName='com.rased.quick_apply_test'
+const chromeProfile=join(root,'chrome')
+let db,broker,browser
 settings.quickApply={enabled:true,template:'Fixture proposal — never submit',budgetPositionPercent:50,extraDays:1}
 let events=0,checks=0,posts=0
-const broker=new ExtensionBroker(db,join(root,'link'),assets,()=>settings,()=>events++,async()=>{throw Error('test-does-not-launch-user-chrome')},hostName)
-let browser
 const check=(name,v)=>{assert.ok(v,name);checks++;console.log('PASS '+name)}
 const wait=async(fn)=>{const until=Date.now()+12000;while(Date.now()<until){if(await fn())return;await new Promise(r=>setTimeout(r,100))}throw Error('Timed out waiting for '+fn)}
 const html=(source,existing='',budget=true,login=false)=>`<!doctype html><html><head><meta charset="utf-8"></head><body>${login?'<a href="/login">Login</a>':`${budget?'<div><span>الميزانية</span><span>$25 - $50</span></div>':''}<div><span>مدة التنفيذ</span><span>5 أيام</span></div><form onsubmit="window.submissions=(window.submissions||0)+1;event.preventDefault()"><input id="${source==='mostaql'?'bid__period':'period'}" type="number" min="1" max="365" step="1"><input id="${source==='mostaql'?'bid__cost':'cost'}" type="number" min="1" step="1"><textarea id="${source==='mostaql'?'bid__details':'offer_description'}">${existing}</textarea><button type="submit">Submit</button></form>`}</body></html>`
 try{
+  mkdirSync(assets,{recursive:true});cpSync(join(process.env.RASED_BRIDGE_ASSETS||'resources','chrome-bridge'),join(assets,'chrome-bridge'),{recursive:true})
+  const made=spawnSync(process.execPath,['scripts/build-extension.mjs'],{encoding:'utf8',env:{...process.env,RASED_EXTENSION_HOST:hostName,RASED_EXTENSION_OUTPUT:join(assets,'chrome-extension')}});if(made.status!==0)throw Error(made.stderr)
+  db=openDatabase(join(root,'test.db'))
+  const runtimeDir=process.env.XDG_RUNTIME_DIR
+  if(process.platform==='linux')process.env.XDG_RUNTIME_DIR=root
+  try{
+    broker=new ExtensionBroker(db,join(root,'link'),assets,()=>settings,()=>events++,async()=>{throw Error('test-does-not-launch-user-chrome')},hostName,windows?undefined:join(chromeProfile,'NativeMessagingHosts'))
+  }finally{
+    if(process.platform==='linux'){
+      if(runtimeDir===undefined)delete process.env.XDG_RUNTIME_DIR
+      else process.env.XDG_RUNTIME_DIR=runtimeDir
+    }
+  }
   await broker.start();await broker.prepare()
-  const acl=spawnSync('powershell.exe',['-NoProfile','-File',resolve('scripts/inspect-pipe-acl.ps1'),broker.setup.pipe],{encoding:'utf8',windowsHide:true})
-  if(acl.status!==0)throw Error(acl.stderr)
-  console.log('Actual pipe DACL',acl.stdout.trim())
+  if(windows){
+    const acl=spawnSync('powershell.exe',['-NoProfile','-File',resolve('scripts/inspect-pipe-acl.ps1'),broker.setup.pipe],{encoding:'utf8',windowsHide:true})
+    if(acl.status!==0)throw Error(acl.stderr)
+    console.log('Actual pipe DACL',acl.stdout.trim())
+  }
   const chrome=process.env.RASED_TEST_CHROME || chromium.executablePath()
-  browser=await chromium.launchPersistentContext(join(root,'chrome'),{executablePath:chrome,headless:true,env:{...process.env,PATH:join(process.env.SystemRoot,'System32')},args:[`--disable-extensions-except=${broker.setup.folder}`,`--load-extension=${broker.setup.folder}`],ignoreDefaultArgs:['--disable-extensions']})
+  const launch=()=>chromium.launchPersistentContext(chromeProfile,{executablePath:chrome,headless:true,env:windows?{...process.env,PATH:join(process.env.SystemRoot,'System32')}:process.env,args:[`--disable-extensions-except=${broker.setup.folder}`,`--load-extension=${broker.setup.folder}`],ignoreDefaultArgs:['--disable-extensions']})
+  browser=await launch()
   browser.on('page',page=>page.on('pageerror',error=>console.log('PAGE ERROR',error.message)))
   await browser.route('https://mostaql.com/**',route=>{if(route.request().method()!=='GET')posts++;const url=new URL(route.request().url());return route.fulfill({contentType:'text/html',body:html('mostaql',url.pathname.includes('/2')?'User draft':'',!url.pathname.includes('/3'),url.pathname.includes('/4'))})})
   await browser.route('https://nafezly.com/**',route=>{if(route.request().method()!=='GET')posts++;return route.fulfill({contentType:'text/html',body:html('nafezly')})})
@@ -116,12 +131,25 @@ try{
   check('duplicate activation preserved the user edit',await focusPage.locator('#bid__details').inputValue()==='User edit after prepare')
   check('duplicate activation issued no new preparation',JSON.stringify(broker.status().lastJob)===lastJobBefore)
   check('duplicate does not create another tab',browser.pages().length===count)
-  await popup.screenshot({path:resolve('.local/qa/screenshots/quick-apply/chrome-popup.png')})
+  await popup.screenshot({path:join(root,'chrome-popup.png')})
   await browser.close();await wait(()=>!broker.status().clients[0].connected)
-  browser=await chromium.launchPersistentContext(join(root,'chrome'),{executablePath:chrome,headless:true,env:{...process.env,PATH:join(process.env.SystemRoot,'System32')},args:[`--disable-extensions-except=${broker.setup.folder}`,`--load-extension=${broker.setup.folder}`],ignoreDefaultArgs:['--disable-extensions']})
+  browser=await launch()
   const reopened=await browser.newPage();await reopened.goto(`chrome-extension://${EXTENSION_ID}/popup.html`)
   await wait(()=>broker.status().clients[0].connected)
   check('Chrome restart reconnects with persisted pairing, without another code',broker.status().clients[0].id===pairing.id&&broker.status().pairing.length===0)
   writeFileSync(resolve('out/extension-test-result.json'),JSON.stringify({checks,events,root,posts},null,2))
   console.log(JSON.stringify({checks,events,root,posts}))
-}catch(error){console.log('Failure status',JSON.stringify(broker.status()));for(const p of browser?.pages()??[])console.log('PAGE',p.url(),await p.evaluate(()=>({body:document.body.innerHTML,fields:[...document.querySelectorAll('input,textarea')].map(e=>({id:e.id,visible:e.getClientRects().length,form:!!e.form,value:e.value}))})));throw error}finally{await browser?.close();broker.dispose();await broker.setup.unregister();db.close()}
+}catch(error){
+  console.log('Failure status',JSON.stringify(broker?.status()))
+  for(const p of browser?.pages()??[])console.log('PAGE',p.url(),await p.evaluate(()=>({body:document.body.innerHTML,fields:[...document.querySelectorAll('input,textarea')].map(e=>({id:e.id,visible:e.getClientRects().length,form:!!e.form,value:e.value}))})).catch(()=>null))
+  throw error
+}finally{
+  try{await browser?.close()}finally{
+    try{broker?.dispose();await broker?.setup.unregister()}finally{
+      try{db?.close()}finally{
+        if(process.env.RASED_KEEP_TEST_PROFILES==='1')console.log('Keeping test profile:',root)
+        else rmSync(root,{recursive:true,force:true,maxRetries:10,retryDelay:200})
+      }
+    }
+  }
+}

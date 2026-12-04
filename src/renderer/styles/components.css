@@ -305,11 +305,42 @@
 .ai-manual[open] summary { margin-block-end: 10px; }
 .proposal-consent { align-items: flex-start; overflow-wrap: anywhere; }
 .proposal-consent input { flex-shrink: 0; margin-block-start: 5px; }
-.quick-setup-steps { display: grid; gap: 16px; padding-inline-start: 26px; }
-.quick-setup-steps > li { padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; }
-.quick-setup-steps h3 { margin-block: 0 8px; font-size: 15px; }
-.quick-setup-steps code { display: block; overflow-wrap: anywhere; padding: 10px; font-size: 12px; border-radius: 8px; background: var(--bg); }
-.quick-setup-steps .row-actions { margin-block-start: 10px; flex-wrap: wrap; }
+.extension-readiness { align-items: center; justify-content: space-between; }
+.extension-readiness [role="status"], .extension-wizard-label { display: grid; gap: 4px; }
+.extension-advanced > label { display: grid; gap: 6px; margin-block-end: 8px; }
+.extension-advanced > label .select { max-inline-size: 100%; }
+.extension-wizard {
+  inset: 0;
+  margin: auto;
+  inline-size: min(540px, calc(100% - 32px));
+  max-block-size: calc(100% - 48px);
+  padding: 20px clamp(16px, 4vw, 28px);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.extension-wizard::backdrop { background: rgba(0, 0, 0, 0.55); }
+.extension-wizard p { margin-block: 0 14px; }
+.extension-wizard-progress { color: var(--muted); font-size: 0.875rem; }
+.extension-wizard h2 { font-size: 1.3rem; }
+.extension-wizard-check, .extension-wizard-path, .extension-wizard-error {
+  padding: 8px 12px;
+  border-radius: var(--radius-s);
+  background: var(--accent-bg);
+}
+.extension-wizard-error { margin-block-end: 12px; }
+.extension-wizard-error p:last-child { margin-block-end: 0; }
+.extension-wizard-path { display: block; text-align: start; margin-block-end: 12px; }
+.extension-wizard-buttons, .extension-wizard .actions, .extension-wizard-pair { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.extension-wizard-buttons + p { margin-block-start: 12px; }
+.extension-wizard-pair { margin-block-start: 12px; justify-content: space-between; }
+.extension-wizard-code { display: inline-block; font-size: 1.5rem; font-variant-numeric: tabular-nums; letter-spacing: 0.15em; }
+.extension-wizard-code + .extension-wizard-buttons { margin-block-start: 12px; }
+.extension-wizard .actions { border-block-start: 1px solid var(--border); padding-block-start: 14px; }
+.extension-wizard .actions > :first-child { margin-inline-end: auto; }
+.extension-wizard .btn, .extension-wizard-launch { min-block-size: 44px; max-inline-size: 100%; white-space: normal; }
+@media (prefers-reduced-motion: reduce) {
+  .extension-wizard .btn { transition: none; }
+}
 /* Explicit analytics choices reuse the desktop's existing semantic tokens. */
 .analytics-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--border); background: var(--panel); }
 .analytics-banner p { flex: 1 1 320px; margin: 0; }

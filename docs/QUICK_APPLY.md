@@ -2,33 +2,42 @@
 
 Quick Apply fills a saved proposal on **Mostaql and Nafezly** using your normal Chrome session. Khamsat and KAF are not supported: they have no Quick Apply buttons and no Chrome preparation. On KAF the Proposal Assistant offers copy and open only.
 
-> **Windows only in 0.14.0.** Quick Apply and its Chrome extension are currently available on Windows. On macOS and Linux the app shows that Quick Apply is currently unavailable.
+Quick Apply works on Windows, Mac and Linux with Google Chrome.
 
 ## Requirements, installation and compatibility
 
-- **Chrome 120 or newer.** The extension manifest declares `minimum_chrome_version` 120.
+- **Google Chrome 120 or newer.**
 - **Supported sites:** Mostaql and Nafezly only. Khamsat and KAF are never included.
-- **Untested browsers:** Microsoft Edge, Brave and other Chromium browsers are untested and may not work. Only Google Chrome is supported.
-- The extension is free and loaded manually. RASED cannot silently install it or enable Chrome developer mode for you.
+- Install the free extension by hand with **Load unpacked** in Chrome. It is unavailable in the Chrome Web Store.
 - RASED must be running, and the same Chrome profile must be paired, when you prepare.
 
 ### Install and pair once per Chrome profile
 
-1. Open RASED Settings → Quick Apply → Prepare extension files.
-2. Open Chrome's extensions page from RASED, enable **Developer mode**, then choose **Load unpacked**. Select the folder displayed by RASED; use Copy path if needed.
-3. Open the RASED extension from Chrome's toolbar and request pairing.
-4. Match the six-digit code shown in Chrome with the code in RASED. Approve and name the profile, then select it as the destination.
-5. Save the Quick Apply template in your default freelancer profile under Assistant settings, then save budget position (0–100%) and extra days under Quick Apply settings. Enable Quick Apply. Sign in to the platforms in this same Chrome profile, including Google sign-in if desired.
+Start the setup wizard in **Settings → Quick Apply**, or click Quick Apply on a project that needs setup. RASED shows a ✓ beside the steps it can check.
+
+1. Click **Prepare files**.
+2. Open Chrome's extensions page and turn on **Developer mode**.
+3. Click **Load unpacked** and choose the folder RASED shows. Use **Copy path** if you need to paste the folder address.
+4. Open the RASED extension from Chrome's toolbar and click **Request pairing**. Match the six-digit codes in Chrome and RASED, name the profile and approve the match in RASED.
+5. Click **Turn on Quick Apply**. Save a template in your default freelancer profile under **Assistant**. Set your price and extra days in **Quick Apply** settings. Sign in to Mostaql or Nafezly in the Chrome profile you paired.
+
+If the folder is hidden, press **Cmd+Shift+G** on Mac or **Ctrl+L** on Linux in Chrome's folder picker. On Windows, click the address bar at the top of the picker. Paste the folder address and press Enter.
+
+### Where RASED connects to Chrome
+
+RASED gives Chrome a local address for its helper. Windows stores it under your account in `HKCU\Software\Google\Chrome\NativeMessagingHosts\`. Mac saves a small file in `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/`. Linux usually saves it in `~/.config/google-chrome/NativeMessagingHosts/`. If you've set a different configuration folder with `XDG_CONFIG_HOME`, RASED uses it on Linux.
+
+Unpairing disconnects the Chrome profile from RASED. Removing the helper registration affects only RASED's own entry.
 
 ### Reload after updates
 
-After updating RASED or its extension files, use Prepare/repair files if needed, then press **Reload** for the unpacked extension on Chrome's extensions page. Chrome never auto-updates an unpacked extension from the store, and a stale worker cannot be trusted to fill forms.
+If RASED asks you to refresh the extension after an update, open the setup guide and follow the reload step. Click **Reload** on the RASED card on Chrome's extensions page. Use **Prepare files** if the guide asks you to repair the files.
 
 ![Quick Apply settings](images/quick-apply.png)
 
 ## Use
 
-Click **Prepare draft** on a supported project card/details or its individual Windows notification when available. RASED sends the saved template to the selected paired profile, opens the project and fills the form where supported. **Review all fields and press the platform's submit button yourself. RASED never submits the offer.** The notification body and View project action open the ordinary project URL in your default browser.
+Click **Quick Apply** on the project card or in its details. On Windows and Mac, eligible notifications also offer **Prepare draft**. Linux notifications have no buttons, so use the card or details. RASED opens the project and fills the form in the Chrome profile you paired. **Review all fields and press the platform's submit button yourself.** Clicking the notification itself opens the project in your default browser.
 
 Price = minimum + (maximum − minimum) × percentage / 100, adjusted to the form's accepted step/range. For $25–50, 0% selects $25 and 100% selects $50. Duration = the client's available duration + your extra days. Missing/invalid data is left for manual review, not fabricated.
 
@@ -36,13 +45,13 @@ An existing draft is preserved. Clear/edit it yourself before starting another f
 
 ## Direct preparation and Assistant
 
-**Quick Apply** on cards and details prepares the saved global template in one click. Windows notifications also use the template. Budget position and extra days always come from Settings; there is no preview dialog or one-time override.
+**Quick Apply** on cards, in details and on notifications uses the template saved in your default freelancer profile. Your price preference and extra days come from Settings. Review or change the values in Chrome before submitting.
 
 On **Mostaql and Nafezly**, **Quick Apply with Assistant** uses the latest saved project draft at activation. If none exists, optional standing consent and a readable key allow generation, local saving and Chrome preparation as one operation. Without consent or a key, the Assistant page explains what is missing and retains manual per-request approval. Writing progress offers Cancel; both actions are disabled while generation or preparation is active. Hiding to the tray continues the operation; exiting cancels it.
 
 The Assistant page's **Prepare in Chrome with this proposal** saves edits and prepares directly. Editing is locked during save/preparation, and main verifies the exact displayed text against the saved draft. A concurrent draft change returns `text-changed`. Unsaved-note navigation guards remain active.
 
-Drafts above **10,000 characters** stay saved but cannot be prepared; shorten them in the Assistant. Provider output above 12,000 characters is rejected without saving. Failed Chrome preparation keeps a successfully generated draft. Missing, empty or changed drafts never fall back to the template. Review every field in Chrome and submit yourself. The extension and native protocol are unchanged; no extension reload is needed for this feature.
+Drafts above **10,000 characters** stay saved but cannot be prepared; shorten them in the Assistant. Provider output above 12,000 characters is rejected without saving. Failed Chrome preparation keeps a successfully generated draft. Missing, empty or changed drafts never fall back to the template. Review every field in Chrome and submit yourself.
 
 ### Preparation phases and what to do
 
@@ -116,17 +125,17 @@ Errors can appear on the project action, in Quick Apply settings, on the Assista
 
 - Keep RASED running and use the selected paired Chrome profile. If Chrome opens another profile, switch to the paired one and retry explicitly. Automatic selection of a closed profile is not guaranteed.
 - If the login page appears, sign in normally, return to the project and retry. No passwords/cookies are transferred into RASED.
-- After updating RASED, use Prepare/repair files if needed, then **Reload** the unpacked extension in Chrome. Chrome does not update an unpacked extension from the store.
+- After updating RASED, follow the [reload steps](#reload-after-updates) if prompted.
 - Site changes, protection challenges, missing fields or expired jobs may require manual completion. No claim of faster submission than every competitor is made.
 - To remove it, revoke pairing in RASED and remove the extension from Chrome. Uninstalling RASED does not automatically remove browser extensions or retained local user data.
 
-The packaged native-messaging helper includes its runtime; end users do not need Node.js. Communication is local and authenticated. Pairing tokens protect transport; this does not defend against malware running as the same Windows user or administrator.
+The app includes the helper it needs to talk to Chrome. The connection stays on your computer and uses the pairing you approve.
 
-Automated verification uses real Chromium, the native executable and broker with intercepted fixture pages. It is not a live account/form test or proof of physical Windows notification activation. See [Privacy](../PRIVACY.md) and [Terms](../TERMS.md).
+Automated tests use Chromium and sample project pages on Windows, macOS and Ubuntu. See [Privacy](../PRIVACY.md) and [Terms](../TERMS.md).
 
 ## Status and saving
 
-Settings distinguish a paired profile from a currently connected profile. Setup steps collapse after pairing and remain available under pairing management. Save the template in Assistant → Freelancer profiles, and budget position and extra days in Quick Apply settings; navigating away offers Save and continue, Discard edits, or Stay here. A failed save keeps your edits.
+Settings show whether you've paired a Chrome profile and whether it's connected right now. Click **Open again** in **Settings → Quick Apply** to revisit the setup guide. Save the template in **Assistant → Freelancer profiles**, and your price and extra days in **Quick Apply** settings. If you leave before saving, RASED offers Save and continue, Discard edits, or Stay here. A failed save keeps your edits.
 
 An unpaired project action opens setup; a deliberately disabled feature opens its settings. Preparation status appears beside the matching project and in settings: waiting, opening, reading, ready, login needed, manual input, preserved draft, failure or timeout. Cancel is available only while a job is active. A ready draft still needs your review and manual submission in Chrome.
 
