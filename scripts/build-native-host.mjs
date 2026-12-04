@@ -16,7 +16,7 @@ const binName=platform==='win32'?'rased-chrome-host.exe':'rased-chrome-host'
 const work=resolve('out/native-host-build'),dest=resolve('resources/chrome-bridge')
 mkdirSync(work,{recursive:true});mkdirSync(dest,{recursive:true})
 
-const inputs=['scripts/build-native-host.mjs','native-host/src/index.ts','src/main/extension/address.ts','src/main/extension/framing.ts','src/shared/extension/protocol.ts','src/shared/extension/identity.ts','src/shared/quickApply.ts']
+const inputs=['scripts/build-native-host.mjs','native-host/src/index.ts','src/main/extension/address.ts','src/main/extension/bridgeAuth.ts','src/main/extension/framing.ts','src/shared/extension/protocol.ts','src/shared/extension/identity.ts','src/shared/quickApply.ts']
 const digest=createHash('sha256').update(process.version);for(const input of inputs)digest.update(readFileSync(input));const sourceHash=digest.digest('hex')
 const exe=resolve(dest,binName)
 const previous=existsSync(resolve(dest,'metadata.json'))?JSON.parse(readFileSync(resolve(dest,'metadata.json'),'utf8')):null

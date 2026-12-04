@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { createConnection, createServer, type Server, type Socket } from 'node:net'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Db } from '../../storage/db.js'
 import { getSettingRaw, setSettingRaw } from '../../storage/repositories.js'
@@ -9,6 +9,7 @@ import { getProjectById } from '../../storage/repositories.js'
 import { EXTENSION_VERSION, PROTOCOL_VERSION, nonce, secret, record, phases, sourceAllowed, projectDestination, type ExtensionStatus, type PrepareJob, type JobPhase } from '../../shared/extension/protocol.js'
 import type { AppSettings } from '../../shared/types.js'
 import { bridgeAddress } from './address.js'
+import { answerChallenge, verifyProof } from './bridgeAuth.js'
 import { FrameReader, encodeFrame } from './framing.js'
 import { ExtensionSetup } from './setup.js'
 import { protectExtensionDirectory } from './protect.js'
@@ -76,11 +77,24 @@ export class ExtensionBroker {
     this.server=createServer(socket=>{
       if(this.peers.size>=32){socket.destroy();return}
       const peer:Peer={socket,approved:false};this.peers.add(peer)
+      let exchange:ReturnType<typeof answerChallenge>=null
       let authenticated=false
       const deadline=setTimeout(()=>socket.destroy(),5000)
       const reader=new FrameReader(v=>{
-        if(!authenticated){if(!record(v)||v.type!=='bridge-auth'||!secret(v.token)||!equal(v.token,this.setup.token)){socket.destroy();return}authenticated=true;clearTimeout(deadline);this.send(peer,{type:'bridge-ready'});return}
-        try{this.receive(peer,v)}catch{socket.destroy()}
+        if(!exchange){
+          exchange=answerChallenge(this.setup.token,v)
+          if(!exchange)throw Error('invalid-bridge-hello')
+          this.send(peer,exchange.challenge)
+          return
+        }
+        if(!authenticated){
+          if(!verifyProof(this.setup.token,exchange.hostNonce,exchange.challenge.nonce,v))throw Error('invalid-bridge-proof')
+          authenticated=true
+          clearTimeout(deadline)
+          this.send(peer,{type:'bridge-ready'})
+          return
+        }
+        this.receive(peer,v)
       })
       socket.on('data',b=>{try{reader.push(b)}catch{socket.destroy()}})
       socket.on('error',()=>undefined)
@@ -239,8 +253,7 @@ export class ExtensionBroker {
   cancel():void {this.finish('cancelled','user-cancelled')}
   dispose():void {
     this.cancel();this.closed=true;if(this.expiryTimer)clearInterval(this.expiryTimer);for(const p of this.peers)p.socket.destroy()
-    const removeSocketDir=this.server?.listening&&process.platform!=='win32'
+    // Closing the server removes its Unix socket and leaves the private directory in place.
     this.server?.close()
-    if(removeSocketDir)try{rmdirSync(dirname(this.setup.pipe))}catch{ /* non-empty or already removed */ }
   }
 }

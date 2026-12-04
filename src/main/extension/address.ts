@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import type { Stats } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { posix } from 'node:path'
 import { record, secret } from '../../shared/extension/protocol.js'
@@ -56,4 +57,15 @@ export function validBridgeConfig(
   if (!posix.isAbsolute(p) || p.endsWith('/') || p.includes('\0') || p.includes('\\')) return false
   if (posix.normalize(p) !== p) return false
   return SOCKET_BASENAME_RE.test(posix.basename(p))
+}
+
+type SocketPathStat = Pick<Stats, 'uid' | 'mode' | 'isDirectory' | 'isSymbolicLink' | 'isSocket'>
+
+export function isOwnedUnixSocket(pipe: string, uid: number, lstat: (path: string) => SocketPathStat): boolean {
+  try {
+    const dir = lstat(posix.dirname(pipe))
+    if (dir.uid !== uid || dir.isSymbolicLink() || !dir.isDirectory() || (dir.mode & 0o077) !== 0) return false
+    const socket = lstat(pipe)
+    return socket.uid === uid && socket.isSocket()
+  } catch { return false }
 }

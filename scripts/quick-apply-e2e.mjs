@@ -5,6 +5,7 @@ import {existsSync,lstatSync,readFileSync,realpathSync,writeFileSync,mkdirSync,r
 import {join,resolve} from 'node:path'
 import {createConnection} from 'node:net'
 import {spawn,spawnSync} from 'node:child_process'
+import {createHello,createProof} from '../src/main/extension/bridgeAuth.ts'
 import {newProfile,startApp,stopApp,pageWs,evaluate,eventually,parseArgs,targets,call,sleep,persistentSession,settles,electronPath} from './cdp-tools.mjs'
 // Keep Unix sockets in the test profile, even when teardown must force-stop Electron.
 if(process.platform!=='win32')process.env.TMPDIR='/tmp'
@@ -115,7 +116,14 @@ try {
  bridgeSocket=createConnection(pipe)
  bridgeSocket.on('data',chunk=>{buffer=Buffer.concat([buffer,chunk]);while(buffer.length>=4&&buffer.length>=buffer.readUInt32LE(0)+4){const n=buffer.readUInt32LE(0);messages.push(JSON.parse(buffer.subarray(4,4+n)));buffer=buffer.subarray(4+n)}})
  const send=value=>{const b=Buffer.from(JSON.stringify(value)),h=Buffer.alloc(4);h.writeUInt32LE(b.length);bridgeSocket.write(Buffer.concat([h,b]))}
- await new Promise((resolve,reject)=>{bridgeSocket.on('error',reject);bridgeSocket.once('connect',resolve)});send({type:'bridge-auth',token});await eventually(()=>messages.some(m=>m.type==='bridge-ready'))
+ await new Promise((resolve,reject)=>{bridgeSocket.on('error',reject);bridgeSocket.once('connect',resolve)})
+ const bridgeHello=createHello()
+ send(bridgeHello)
+ const challenge=await eventually(()=>messages.find(m=>m.type==='bridge-challenge'))
+ const proof=createProof(token,bridgeHello.nonce,challenge)
+ assert.ok(proof,'Broker challenge must authenticate')
+ send(proof)
+ await eventually(()=>messages.some(m=>m.type==='bridge-ready'))
  await ev("location.hash='#/project/1'")
  await eventually(()=>ev("!!document.querySelector('.detail-rail textarea.textarea')&&document.querySelector('.quick-template-action')?.textContent==='Set up Quick Apply'"))
  const cleanNote=await ev("document.querySelector('.detail-rail textarea.textarea').value")

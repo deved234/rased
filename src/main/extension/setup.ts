@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { execFile } from 'node:child_process'
@@ -65,8 +65,20 @@ export class ExtensionSetup {
         const hostsDir=this.hostsDir(),manifestFile=this.manifestFile()
         if(!hostsDir||!manifestFile)throw Error('unsupported-platform')
         await fs.mkdir(hostsDir,{recursive:true})
-        try{if(!(await fs.lstat(manifestFile)).isFile())throw Error('unsafe-setup-path')}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e}
-        await fs.writeFile(manifestFile,manifestBody)
+        const tempFile=`${manifestFile}.${randomBytes(16).toString('hex')}.tmp`
+        const handle=await fs.open(tempFile,'wx',0o644)
+        try{
+          try{await handle.writeFile(manifestBody)}finally{await handle.close()}
+          const existing=await fs.lstat(manifestFile).catch(e=>{
+            if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e
+            return null
+          })
+          if(existing&&!existing.isFile())throw Error('unsafe-setup-path')
+          await fs.rename(tempFile,manifestFile)
+        }catch(e){
+          await fs.unlink(tempFile).catch(()=>undefined)
+          throw e
+        }
       }
       this.registered=true;this.installed=true
     }catch(e){this.error=e instanceof Error?e.message:'setup-failed';throw Error('setup-failed',{cause:e})}

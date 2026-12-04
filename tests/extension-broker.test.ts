@@ -1,13 +1,14 @@
-import {afterEach,it,expect,vi} from 'vitest'
+import {afterEach,beforeEach,it,expect,vi} from 'vitest'
 import {createHash} from 'node:crypto'
 import {createConnection,type Socket} from 'node:net'
-import {existsSync,lstatSync,mkdirSync,mkdtempSync,readFileSync,rmdirSync,rmSync,writeFileSync} from 'node:fs'
+import {existsSync,lstatSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
 import {spawnSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
 import {dirname,join} from 'node:path'
 import {openDatabase,type Db} from '../src/storage/db.js'
 import {applyMigrations} from '../src/storage/migrations.js'
 import {ExtensionBroker} from '../src/main/extension/broker.js'
+import {createHello,createProof} from '../src/main/extension/bridgeAuth.js'
 import {FrameReader,encodeFrame} from '../src/main/extension/framing.js'
 import {defaultSettings} from '../src/shared/types.js'
 import {EXTENSION_VERSION,PROTOCOL_VERSION,MAX_FRAME} from '../src/shared/extension/protocol.js'
@@ -20,15 +21,36 @@ import {getSettingRaw,setSettingRaw} from '../src/storage/repositories.js'
 import {saveProfileSet} from '../src/main/proposals.js'
 import {emptyProposalProfile} from '../src/shared/proposals.js'
 const roots:string[]=[],dbs:Db[]=[],brokers:ExtensionBroker[]=[],assistants:QuickAssistant[]=[],testSockets:Socket[]=[]
-const tempRoot=(prefix:string)=>{const root=mkdtempSync(join(tmpdir(),prefix));roots.push(root);return root}
+const tempRoot=(prefix:string)=>{const root=mkdtempSync(join(process.platform==='win32'?tmpdir():'/tmp',prefix));roots.push(root);return root}
 const tempDb=(root:string)=>{const db=openDatabase(join(root,'db'));dbs.push(db);return db}
-afterEach(()=>{for(const a of assistants.splice(0))a.dispose();for(const b of brokers.splice(0))b.dispose();for(const s of testSockets.splice(0))s.destroy();for(const d of dbs.splice(0))if(d.isOpen)d.close();for(const r of roots.splice(0))rmSync(r,{recursive:true,force:true,maxRetries:10,retryDelay:200})})
+beforeEach(()=>{if(process.platform==='linux')vi.stubEnv('XDG_RUNTIME_DIR','')})
+afterEach(()=>{vi.unstubAllEnvs();for(const a of assistants.splice(0))a.dispose();for(const b of brokers.splice(0))b.dispose();for(const s of testSockets.splice(0))s.destroy();for(const d of dbs.splice(0))if(d.isOpen)d.close();for(const r of roots.splice(0))rmSync(r,{recursive:true,force:true,maxRetries:10,retryDelay:200})})
 const wait=async(fn:()=>boolean)=>{for(let i=0;i<80;i++){if(fn())return;await new Promise(r=>setTimeout(r,25))}throw Error('condition-timeout')}
+const openPeer=async(broker:ExtensionBroker)=>{
+  const socket=createConnection(broker.setup.pipe),messages:Record<string,unknown>[]=[]
+  testSockets.push(socket)
+  const reader=new FrameReader(v=>messages.push(v as Record<string,unknown>))
+  socket.on('data',b=>reader.push(b))
+  socket.on('error',()=>undefined)
+  await new Promise<void>((resolve,reject)=>{socket.once('connect',resolve);socket.once('error',reject)})
+  return {socket,messages,send:(message:unknown)=>socket.write(encodeFrame(message))}
+}
+const challengePeer=async(peer:Awaited<ReturnType<typeof openPeer>>,token:string)=>{
+  const hello=createHello()
+  peer.send(hello)
+  await wait(()=>peer.messages.some(m=>m.type==='bridge-challenge'))
+  const proof=createProof(token,hello.nonce,peer.messages.find(m=>m.type==='bridge-challenge'))
+  if(!proof)throw Error('test-broker-challenge-failed')
+  return proof
+}
+const authenticate=async(peer:Awaited<ReturnType<typeof openPeer>>,token:string)=>{
+  peer.send(await challengePeer(peer,token))
+  await wait(()=>peer.messages.some(m=>m.type==='bridge-ready'))
+}
 const connect=async(broker:ExtensionBroker,token:string,id:string,sockets:Socket[])=>{
-  const socket=createConnection(broker.setup.pipe),messages:Record<string,unknown>[]=[];sockets.push(socket);testSockets.push(socket)
-  socket.on('error',()=>undefined);const reader=new FrameReader(v=>messages.push(v as Record<string,unknown>));socket.on('data',b=>reader.push(b));await new Promise<void>(r=>socket.once('connect',r))
-  socket.write(encodeFrame({type:'bridge-auth',token}));if(token!==broker.setup.token){await wait(()=>socket.destroyed);return {socket,messages}}
-  await wait(()=>messages.some(m=>m.type==='bridge-ready'))
+  const peer=await openPeer(broker),{socket,messages}=peer
+  sockets.push(socket)
+  await authenticate(peer,token)
   socket.write(encodeFrame({type:'hello',clientId:id,token:null,version:EXTENSION_VERSION,protocol:PROTOCOL_VERSION}));await wait(()=>messages.some(m=>m.type==='unpaired'))
   socket.write(encodeFrame({type:'pair-request'}));await wait(()=>broker.status().pairing.some(p=>p.id===id))
   const code=broker.status().pairing.find(p=>p.id===id)!.code;expect(broker.approve(id,code,id.slice(0,3))).toBe(true);return {socket,messages}
@@ -43,31 +65,21 @@ it('remembers authenticated extension hello messages and updates the paired vers
   brokers.push(broker)
   await broker.start()
   const hello={type:'hello',clientId:id,token:null,version:EXTENSION_VERSION,protocol:PROTOCOL_VERSION}
-  const peer=async()=>{
-    const socket=createConnection(broker.setup.pipe),messages:Record<string,unknown>[]=[]
-    testSockets.push(socket)
-    socket.on('error',()=>undefined)
-    const reader=new FrameReader(v=>messages.push(v as Record<string,unknown>))
-    socket.on('data',b=>reader.push(b))
-    await new Promise<void>(resolve=>socket.once('connect',resolve))
-    return {socket,messages,send:(message:unknown)=>socket.write(encodeFrame(message))}
-  }
+  const peer=()=>openPeer(broker)
   const rejected=await peer()
   rejected.send(hello)
   await wait(()=>rejected.socket.destroyed)
   expect(broker.status().extensionSeen).toBe(false)
 
   const incompatible=await peer()
-  incompatible.send({type:'bridge-auth',token:broker.setup.token})
-  await wait(()=>incompatible.messages.some(m=>m.type==='bridge-ready'))
+  await authenticate(incompatible,broker.setup.token)
   expect(broker.status().extensionSeen).toBe(false)
   incompatible.send({...hello,version:previousVersion})
   await wait(()=>incompatible.socket.destroyed)
   expect(broker.status().extensionSeen).toBe(false)
 
   const unpaired=await peer()
-  unpaired.send({type:'bridge-auth',token:broker.setup.token})
-  await wait(()=>unpaired.messages.some(m=>m.type==='bridge-ready'))
+  await authenticate(unpaired,broker.setup.token)
   changed.mockClear()
   unpaired.send(hello)
   await wait(()=>unpaired.messages.some(m=>m.type==='unpaired'))
@@ -79,14 +91,23 @@ it('remembers authenticated extension hello messages and updates the paired vers
   expect(broker.status().extensionSeen).toBe(true)
 
   const reloaded=await peer()
-  reloaded.send({type:'bridge-auth',token:broker.setup.token})
-  await wait(()=>reloaded.messages.some(m=>m.type==='bridge-ready'))
+  await authenticate(reloaded,broker.setup.token)
   reloaded.send({...hello,token:pairToken})
   await wait(()=>reloaded.messages.some(m=>m.type==='connected'))
   expect(broker.status().clients[0]).toMatchObject({connected:true,version:EXTENSION_VERSION})
   expect(JSON.parse(getSettingRaw(db,'extension-pairing')!).clients[0].version).toBe(EXTENSION_VERSION)
 })
-it.skipIf(process.platform==='win32')('reclaims stale sockets, rejects live or non-socket paths, and removes its socket on dispose',async()=>{
+it('disconnects a client sending the legacy transport token frame',async()=>{
+  const root=tempRoot('rased-broker-legacy-'),db=tempDb(root)
+  const broker=new ExtensionBroker(db,join(root,'link'),root,defaultSettings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit')
+  brokers.push(broker)
+  await broker.start()
+  const peer=await openPeer(broker)
+  peer.send({type:'bridge-auth',token:broker.setup.token})
+  await wait(()=>peer.socket.destroyed)
+  expect(peer.messages).toEqual([])
+})
+it.skipIf(process.platform==='win32')('reclaims stale sockets, rejects live or non-socket paths, and keeps the private directory on dispose',async()=>{
   const root=tempRoot('rased-broker-socket-'),db=tempDb(root)
   const createBroker=()=>{
     const broker=new ExtensionBroker(db,join(root,'link'),root,defaultSettings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit',join(root,'chrome'))
@@ -113,10 +134,14 @@ it.skipIf(process.platform==='win32')('reclaims stale sockets, rejects live or n
     expect(lstatSync(path).isSocket()).toBe(true)
     broker.dispose()
     expect(existsSync(path)).toBe(false)
+    expect(lstatSync(dir).mode&0o777).toBe(0o700)
+    const restarted=createBroker()
+    await restarted.start()
+    expect(lstatSync(path).isSocket()).toBe(true)
+    restarted.dispose()
   }finally{
     broker.dispose()
     rmSync(path,{force:true})
-    try{rmdirSync(dir)}catch{ /* shared or already removed */ }
   }
 })
 it('default profile supplies quick preparation; empty templates reject notifications without launching and permit drafts',async()=>{
@@ -173,7 +198,11 @@ it('authenticates, isolates selected clients, ignores wrong-owner results, and c
   const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit');brokers.push(broker)
   try{
     await broker.start();broker.setup.installed=true;broker.setup.registered=true
-    const wrong=await connect(broker,'0'.repeat(64),'e'.repeat(32),sockets);expect(wrong.messages).toHaveLength(0)
+    const wrong=await openPeer(broker)
+    const proof=await challengePeer(wrong,broker.setup.token)
+    wrong.send({...proof,proof:(proof.proof[0]==='0'?'1':'0')+proof.proof.slice(1)})
+    await wait(()=>wrong.socket.destroyed)
+    expect(wrong.messages.map(m=>m.type)).toEqual(['bridge-challenge'])
     const first=await connect(broker,broker.setup.token,'a'.repeat(32),sockets),second=await connect(broker,broker.setup.token,'b'.repeat(32),sockets)
     broker.select('a'.repeat(32))
     db.prepare("INSERT INTO projects(id,source,external_id,url,title,first_seen_at,last_seen_at,discovery_kind,created_at,updated_at) VALUES(1,'mostaql','1','https://mostaql.com/project/1','Fixture','now','now','initial','now','now')").run()
@@ -432,12 +461,9 @@ it.each(['consent','acceptance','cancel'])('cancels an Assistant job after launc
     assistant.cancel(action==='cancel'?owner:undefined)
     expect(broker.status().lastJob?.phase).toBe('cancelled')
     expect(ai.cancelStanding).toHaveBeenCalledWith(owner)
-    const socket=createConnection(broker.setup.pipe),messages:Record<string,unknown>[]=[];sockets.push(socket);testSockets.push(socket)
-    const reader=new FrameReader(v=>messages.push(v as Record<string,unknown>))
-    socket.on('data',b=>reader.push(b));socket.on('error',()=>undefined)
-    await new Promise<void>(resolve=>socket.once('connect',resolve))
-    socket.write(encodeFrame({type:'bridge-auth',token:broker.setup.token}))
-    await wait(()=>messages.some(m=>m.type==='bridge-ready'))
+    const peer=await openPeer(broker),{socket,messages}=peer
+    sockets.push(socket)
+    await authenticate(peer,broker.setup.token)
     socket.write(encodeFrame({type:'hello',clientId,token,version:EXTENSION_VERSION,protocol:PROTOCOL_VERSION}))
     await wait(()=>messages.some(m=>m.type==='connected'))
     await new Promise(resolve=>setTimeout(resolve,50))

@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { bridgeAddress, defaultNativeHostsDir, hostBinaryName, validBridgeConfig } from '../src/main/extension/address.js'
+import { bridgeAddress, defaultNativeHostsDir, hostBinaryName, isOwnedUnixSocket, validBridgeConfig } from '../src/main/extension/address.js'
 import { ExtensionSetup } from '../src/main/extension/setup.js'
 import { EXTENSION_ID, HOST_NAME } from '../src/shared/extension/identity.js'
 import { quickApplySupported } from '../src/shared/quickApply.js'
@@ -64,9 +64,31 @@ describe('standalone native host configuration', () => {
     }
     expect(validBridgeConfig({ pipe: socket, token: 'short' }, platform)).toBe(false)
   })
+
+  it('requires a private, user-owned directory and a user-owned Unix socket', () => {
+    const dir = { uid: 701, mode: 0o700, isDirectory: () => true, isSymbolicLink: () => false, isSocket: () => false }
+    const endpoint = { ...dir, mode: 0o600, isDirectory: () => false, isSocket: () => true }
+    const check = (parent = dir, file = endpoint) => isOwnedUnixSocket(socket, 701, path => {
+      if (path === '/tmp') return parent
+      if (path === socket) return file
+      throw Error('unexpected-path')
+    })
+    expect(check()).toBe(true)
+    expect(check({ ...dir, uid: 702 })).toBe(false)
+    expect(check({ ...dir, isSymbolicLink: () => true })).toBe(false)
+    expect(check({ ...dir, isDirectory: () => false })).toBe(false)
+    expect(check({ ...dir, mode: 0o710 })).toBe(false)
+    expect(check({ ...dir, mode: 0o704 })).toBe(false)
+    expect(check(dir, { ...endpoint, uid: 702 })).toBe(false)
+    expect(check(dir, { ...endpoint, isSocket: () => false })).toBe(false)
+    expect(isOwnedUnixSocket(socket, 701, path => {
+      if (path === '/tmp') return dir
+      throw Error('missing-socket')
+    })).toBe(false)
+  })
 })
 
-it.each(['darwin', 'linux'] as const)('registers and removes only its own Chrome manifest on %s', async platform => {
+it.each(['darwin', 'linux'] as const)('atomically registers and removes only its own Chrome manifest on %s', async platform => {
   const temp = await fs.mkdtemp(join(tmpdir(), 'rased-extension-setup-'))
   try {
     const assets = join(temp, 'assets'), bridgeAssets = join(assets, 'chrome-bridge'), extensionAssets = join(assets, 'chrome-extension')
@@ -106,6 +128,23 @@ it.each(['darwin', 'linux'] as const)('registers and removes only its own Chrome
     expect(restarted.registered).toBe(false)
     await restarted.unregister()
     expect(await fs.readFile(manifestFile, 'utf8')).toBe(foreign)
+
+    const foreignLink = join(temp, 'foreign.json')
+    await fs.link(manifestFile, foreignLink)
+    await restarted.prepare()
+    expect(JSON.parse(await fs.readFile(manifestFile, 'utf8'))).toMatchObject({ path: executable })
+    expect(await fs.readFile(foreignLink, 'utf8')).toBe(foreign)
+    expect((await fs.readdir(hostsDir)).sort()).toEqual([HOST_NAME + '.json', 'test.other.json'].sort())
+
+    await restarted.unregister()
+    // Windows directory junctions exercise the symlink guard without requiring symlink privileges.
+    const linkTarget = process.platform === 'win32' ? extensionAssets : foreignLink
+    await fs.symlink(linkTarget, manifestFile, process.platform === 'win32' ? 'junction' : 'file')
+    await expect(restarted.prepare()).rejects.toThrow('setup-failed')
+    expect(restarted.error).toBe('unsafe-setup-path')
+    expect((await fs.lstat(manifestFile)).isSymbolicLink()).toBe(true)
+    expect(await fs.readFile(foreignLink, 'utf8')).toBe(foreign)
+    expect((await fs.readdir(hostsDir)).sort()).toEqual([HOST_NAME + '.json', 'test.other.json'].sort())
   } finally {
     await fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }

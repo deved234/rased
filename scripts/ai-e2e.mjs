@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { createHello, createProof } from '../src/main/extension/bridgeAuth.ts'
 import { call, evaluate, eventually, newProfile, pageWs, parseArgs, settles, sleep, startApp, stopApp, electronPath } from './cdp-tools.mjs'
 
 const profile = newProfile()
@@ -127,7 +128,14 @@ try {
     bridgeSocket.on('error',()=>undefined)
     bridgeSocket.on('data',chunk=>{buffer=Buffer.concat([buffer,chunk]);while(buffer.length>=4&&buffer.length>=buffer.readUInt32LE(0)+4){const n=buffer.readUInt32LE(0);messages.push(JSON.parse(buffer.subarray(4,4+n)));buffer=buffer.subarray(4+n)}})
     const send=value=>{const b=Buffer.from(JSON.stringify(value)),h=Buffer.alloc(4);h.writeUInt32LE(b.length);bridgeSocket.write(Buffer.concat([h,b]))}
-    await new Promise(resolve=>bridgeSocket.once('connect',resolve));send({type:'bridge-auth',token});await eventually(()=>messages.some(m=>m.type==='bridge-ready'))
+    await new Promise(resolve=>bridgeSocket.once('connect',resolve))
+    const bridgeHello=createHello()
+    send(bridgeHello)
+    const challenge=await eventually(()=>messages.find(m=>m.type==='bridge-challenge'))
+    const proof=createProof(token,bridgeHello.nonce,challenge)
+    assert.ok(proof,'Broker challenge must authenticate')
+    send(proof)
+    await eventually(()=>messages.some(m=>m.type==='bridge-ready'))
     send({type:'hello',clientId:'d'.repeat(32),token:null,version:'0.1.0',protocol:1});await eventually(()=>messages.some(m=>m.type==='unpaired'));send({type:'pair-request'})
     const pending=await eventually(()=>ev('window.rased.getExtensionStatus()'),v=>v.pairing.length===1),pair=pending.pairing[0]
     check('AI test profile paired', (await ev(`window.rased.extensionAction(${JSON.stringify({action:'approve',id:pair.id,code:pair.code,label:'Synthetic AI profile'})})`)).ok)
