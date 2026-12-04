@@ -4,7 +4,17 @@
 
 ## التحميل
 
-**تُضاف روابط التحميل وقيم التحقق من الملفات عند النشر.**
+اضغط على رابط جهازك، وسيبدأ التحميل مباشرة:
+
+| جهازك | رابط التحميل | طريقة التثبيت |
+|---|---|---|
+| **Windows** | **[⬇️ تحميل لـ Windows](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-Setup-0.15.0.exe)** | افتح الملف واتبع الخطوات |
+| **Mac** (تجريبي) | **[⬇️ تحميل للماك](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-0.15.0-mac.dmg)** | [خطوات التثبيت على الماك](https://github.com/deved234/rased/blob/v0.15.0/docs/INSTALL_MACOS.md) |
+| **Linux** (تجريبي) | **[⬇️ ملف deb لـ Ubuntu وMint](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-0.15.0-linux-amd64.deb)** · [AppImage لباقي الأنظمة](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-0.15.0-linux-x86_64.AppImage) | [خطوات التثبيت على Linux](https://github.com/deved234/rased/blob/v0.15.0/docs/INSTALL_LINUX.md) |
+
+**عندك راصد بالفعل؟** افتح **الإعدادات ← تحديثات راصد** واضغط «تحميل التحديث». لو كنت بتستخدم التقديم السريع على Windows، هيفضل شغّال بعد التحديث من غير ما تعمل حاجة.
+
+قيم التحقق من الملفات (SHA256) موجودة في ملف `SHA256SUMS.txt` مع الإصدار.
 
 ## الجديد
 
@@ -38,7 +48,15 @@
 
 ### Downloads
 
-**Download links and file checksums will be added at release time.**
+| System | Download | How to install |
+|---|---|---|
+| **Windows** | **[⬇️ Download for Windows](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-Setup-0.15.0.exe)** | Open the file and follow the steps |
+| **Mac** (beta) | **[⬇️ Download for Mac](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-0.15.0-mac.dmg)** | [Install on Mac](https://github.com/deved234/rased/blob/v0.15.0/docs/INSTALL_MACOS.md) |
+| **Linux** (beta) | **[⬇️ deb for Ubuntu and Mint](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-0.15.0-linux-amd64.deb)** · [AppImage for other systems](https://github.com/deved234/rased/releases/download/v0.15.0/RASED-0.15.0-linux-x86_64.AppImage) | [Install on Linux](https://github.com/deved234/rased/blob/v0.15.0/docs/INSTALL_LINUX.md) |
+
+**Already using RASED?** Open **Settings → RASED updates** and click "Download update". If you use Quick Apply on Windows, it keeps working after the update with no extra step.
+
+SHA256 checksums for every file are in `SHA256SUMS.txt` on the release page.
 
 - **Quick Apply on Mac and Linux.** RASED fills in the proposal form on Mostaql and Nafezly in Google Chrome. Review it and press Submit yourself.
 - **Step-by-step Chrome setup.** RASED walks you through five steps and shows a check mark for the steps it can verify. It also shows you how to reload the extension after an update if needed.
