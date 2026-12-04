@@ -1,6 +1,6 @@
 # تثبيت راصد على الماك
 
-نسخة الماك **تجريبية**: تعمل على كل أجهزة الماك الحديثة والقديمة (Intel وApple Silicon). لو قابلتك أي مشكلة أو جرّبتها ونجحت، قولنا في [جروب راصد على تليجرام](https://t.me/rased_chat).
+نسخة الماك تعمل على كل أجهزة الماك الحديثة والقديمة (Intel وApple Silicon). لو قابلتك أي مشكلة أو جرّبتها ونجحت، قولنا في [جروب راصد على تليجرام](https://t.me/rased_chat).
 
 ## التثبيت (مرة واحدة فقط)
 
@@ -64,7 +64,7 @@
 
 # Installing RASED on a Mac
 
-The Mac version is a **beta**. It runs on both newer and older Macs (Apple Silicon and Intel). If something goes wrong, or if it works for you, tell us in the [RASED Telegram group](https://t.me/rased_chat).
+The Mac version runs on both newer and older Macs (Apple Silicon and Intel). If something goes wrong, or if it works for you, tell us in the [RASED Telegram group](https://t.me/rased_chat).
 
 ## Install (only once)
 

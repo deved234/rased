@@ -17,7 +17,7 @@ The main process restricts check/download/install IPC to the main window. Instal
 | Platform | Package | Update behavior |
 | --- | --- | --- |
 | Windows (x64) | NSIS installer (`RASED-Setup-<version>.exe`) | Download inside the app, then **Restart and update**. |
-| macOS (Intel + Apple Silicon, beta) | Universal dmg/zip (`RASED-<version>-mac.dmg`) | Download inside the app (checksum verified), then **Open installer**. RASED closes and the dmg opens; drag RASED into Applications to replace the old version. |
+| macOS (Intel + Apple Silicon) | Universal dmg/zip (`RASED-<version>-mac.dmg`) | Download inside the app (checksum verified), then **Open installer**. RASED closes and the dmg opens; drag RASED into Applications to replace the old version. |
 | Linux (x64) AppImage | `RASED-<version>-linux-x86_64.AppImage` | Same full in-app update as Windows: download, then restart and install. |
 | Linux (x64) deb | `RASED-<version>-linux-amd64.deb` | Notification only. **Open download page** opens the GitHub releases page; install the new `.deb` yourself. |
 
