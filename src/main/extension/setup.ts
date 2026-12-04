@@ -26,6 +26,27 @@ export class ExtensionSetup {
       return !!parsed&&typeof parsed==='object'&&!Array.isArray(parsed)&&(parsed as {path?:unknown}).path===resolve(this.targetPath())
     }catch{return false}
   }
+  // After an app update, Chrome keeps launching the helper copied by an older
+  // version. Replace it with the bundled one so the bridge handshake matches.
+  async refreshHost():Promise<'not-registered'|'current'|'updated'> {
+    if(!this.registered)return 'not-registered'
+    const bridge=join(this.root,'bridge')
+    if((await fs.lstat(bridge)).isSymbolicLink())throw Error('unsafe-setup-path')
+    const metadata=JSON.parse(await fs.readFile(join(this.assets,'chrome-bridge','metadata.json'),'utf8')) as {sha256:string}
+    const exe=await fs.readFile(join(this.assets,'chrome-bridge',hostBinaryName(this.platform)))
+    if(createHash('sha256').update(exe).digest('hex')!==metadata.sha256)throw Error('host-integrity-failed')
+    const target=this.targetPath()
+    const installed=await fs.readFile(target).then(b=>createHash('sha256').update(b).digest('hex'),()=>null)
+    if(installed===metadata.sha256)return 'current'
+    const staged=`${target}.${randomBytes(8).toString('hex')}.new`
+    try{
+      await fs.writeFile(staged,exe,{flag:'wx',mode:0o755})
+      // Windows refuses to replace a helper Chrome is still running; the broker retries.
+      await fs.rename(staged,target)
+    }catch(e){await fs.rm(staged,{force:true}).catch(()=>undefined);throw e}
+    await fs.writeFile(join(this.hostFolder,'host-config.json'),JSON.stringify({pipe:this.pipe,token:this.token}))
+    return 'updated'
+  }
   async prepare():Promise<void> {
     this.error=undefined
     try {

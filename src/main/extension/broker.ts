@@ -57,6 +57,7 @@ export class ExtensionBroker {
   private reservation:string|null=null
   private closed=false
   private expiryTimer:NodeJS.Timeout|null=null
+  private hostRetry:NodeJS.Timeout|null=null
   protocolReady=false
   constructor(private db:Db,root:string,assets:string,private settings:()=>AppSettings,private changed:()=>void,private launch:()=>Promise<void>,hostName?:string,nativeHostsDir?:string) {
     protectExtensionDirectory(root)
@@ -73,6 +74,7 @@ export class ExtensionBroker {
   }
   async start():Promise<void> {
     await this.setup.inspect()
+    await this.refreshHost()
     if(process.platform!=='win32')await prepareUnixSocket(this.setup.pipe)
     this.server=createServer(socket=>{
       if(this.peers.size>=32){socket.destroy();return}
@@ -250,9 +252,22 @@ export class ExtensionBroker {
     for(const p of this.peers)if(p.approved&&p.id===job.clientId)this.send(p,{type:'cancel',requestId:job.message.requestId})
     this.job=null;this.changed()
   }
+  // Replace a helper left by an older version; retry while Chrome holds it open.
+  private async refreshHost():Promise<void> {
+    if(this.hostRetry){clearTimeout(this.hostRetry);this.hostRetry=null}
+    if(this.closed)return
+    try{
+      await this.setup.refreshHost()
+      if(this.setup.error==='host-update-pending'){this.setup.error=undefined;this.changed()}
+    }catch{
+      if(this.closed)return
+      this.setup.error='host-update-pending';this.changed()
+      this.hostRetry=setTimeout(()=>void this.refreshHost(),60000);this.hostRetry.unref()
+    }
+  }
   cancel():void {this.finish('cancelled','user-cancelled')}
   dispose():void {
-    this.cancel();this.closed=true;if(this.expiryTimer)clearInterval(this.expiryTimer);for(const p of this.peers)p.socket.destroy()
+    this.cancel();this.closed=true;if(this.expiryTimer)clearInterval(this.expiryTimer);if(this.hostRetry)clearTimeout(this.hostRetry);for(const p of this.peers)p.socket.destroy()
     // Closing the server removes its Unix socket and leaves the private directory in place.
     this.server?.close()
   }
