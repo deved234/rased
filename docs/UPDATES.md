@@ -43,6 +43,11 @@ GitHub and metadata URLs use hyphenated filenames, so filename normalization can
 3. Commit all source changes and push `main`. Wait for GitHub checks to pass.
 4. Run `npm run release` after authenticating `gh` to the repository. This command **publishes**, unlike `npm run dist`.
 
+Write the Telegram announcement in `docs/TELEGRAM_<version>.md` in the release PR.
+The owner approves the exact text by merging that PR.
+Publishing the release posts the approved text to `@rased_app`.
+Keep the bot token only in the GitHub repository secret `TELEGRAM_BOT_TOKEN`.
+
 The helper requires a clean checkout matching `origin/main`, checks `latest.yml` against the installer bytes, creates SHA256SUMS.txt, creates a draft release, uploads EXE/blockmap/latest.yml/checksum, checks GitHub digests and publishes only when every asset matches. `npm run release -- --dry-run` validates local artifacts and writes the checksum without changing GitHub. If upload fails, inspect the draft; do not publish an incomplete release or overwrite an already released version. A released bad version should be fixed with a higher version number.
 
 Fork maintainers must change `build.publish.owner/repo` and app identity intentionally before distributing their own update channel. Never put publishing tokens in packaged application files.

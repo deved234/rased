@@ -201,6 +201,7 @@
     "test:ai": "node scripts/ai-e2e.mjs",
     "test:ui": "node scripts/ui-ux-e2e.mjs",
     "test:quick-apply": "node scripts/quick-apply-e2e.mjs",
+    "test:quick-apply-upgrade": "node scripts/quick-apply-upgrade-e2e.mjs",
     "prebuild": "node scripts/prepare-legal.mjs && npm run build:extension && npm run build:native-host",
     "release": "node scripts/publish-release.mjs",
     "test:update-install": "node scripts/test-update-install.mjs",

@@ -17,7 +17,8 @@ const EXCLUDED = {
 // Windows-specific OS integration; these only run in the Windows `electron` job.
 const WINDOWS_ONLY = {
   'test:startup': 'holds a real Windows WAL file mapping across a crashed writer',
-  'test:notification-activation': 'Windows toast COM activation tickets and duplicate handoffs'
+  'test:notification-activation': 'Windows toast COM activation tickets and duplicate handoffs',
+  'test:quick-apply-upgrade': 'uses the real Windows HKCU native messaging registration'
 }
 
 const problems = []
