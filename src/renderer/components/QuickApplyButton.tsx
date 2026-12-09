@@ -17,7 +17,7 @@ export function QuickApplyButton({id,source,lang}:{id:number;source:string;lang:
   const job=status?.lastJob?.projectId===id?status.lastJob:null
   const assistant=status?.assistant
   const active=pending||!!assistant||!!status?.lastJob&&activePhase(status.lastJob.phase)
-  const needsSetup=!!status&&(!status.installed||!status.registered||!status.selectedId||status.clients.some(client=>client.selected&&client.version!==status.extensionVersion))
+  const needsSetup=!!status&&(!status.installed||!status.registered||!status.selectedId)
   if(!quickApplySupported(rased.platform))return null
   if(!sourceAllowed(source))return null
   const run=async(useAssistant:boolean):Promise<void>=>{

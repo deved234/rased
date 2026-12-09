@@ -21,8 +21,6 @@ Start the setup wizard in **Settings → Quick Apply**, or click Quick Apply on 
 
 If the folder is hidden, press **Cmd+Shift+G** on Mac or **Ctrl+L** on Linux in the browser’s folder picker. On Windows, click the address bar at the top of the picker. Paste the folder address and press Enter.
 
-When switching browsers, pair the profile you use in the chosen browser or select an already paired profile under **Advanced** in Quick Apply settings.
-
 ### Where RASED registers the helper
 
 RASED registers the same helper with all three browsers. On Windows, each entry is under `HKCU\Software` and points to the same manifest in RASED’s data folder. On macOS, directories are under `~/Library/Application Support`. On Linux, directories are under `$XDG_CONFIG_HOME` or `~/.config`.
@@ -37,7 +35,7 @@ Unpairing disconnects the browser profile from RASED. Removing helper registrati
 
 ### Reload after updates
 
-If RASED asks you to refresh the extension after an update, open the setup guide and follow the reload step. Click **Reload** on the RASED card on the selected browser’s extensions page. Use **Prepare files** if the guide asks you to repair the files.
+After updating RASED, reload the extension once when RASED asks. Open the setup guide and click **Reload** on the RASED card on your browser’s extensions page. Each browser needs its own pairing. When you switch browsers, pair the profile you use there or select an already paired profile under **Advanced** in Quick Apply settings.
 
 ![Quick Apply settings](images/quick-apply.png)
 
@@ -84,6 +82,7 @@ Errors can appear on the project action, in Quick Apply settings, on the Assista
 |------|-------|------------|
 | `blocked` | The calling window may not act (for example before required analytics acceptance, or a non-main window). | Accept usage analytics on the RASED start screen (or use the main RASED window), then retry. |
 | `not-ready` | The extension needs setup or a paired browser profile. | Complete extension setup and pairing in Settings → Quick Apply, then retry. |
+| `extension-outdated` | The loaded extension is too old for recurring Mostaql projects. | Reload the RASED extension in your browser, then try again. |
 | `disabled` | Quick Apply is turned off in Settings. | Enable Quick Apply in Settings → Quick Apply. |
 | `busy` | Another preparation, generation or model test is already running. | Wait for it to finish or cancel it, then retry. |
 | `unsupported-source` | The project is not Mostaql or Nafezly; Khamsat and KAF are excluded. | Use the manual Proposal Assistant for KAF; no browser preparation is available for KAF or Khamsat. |

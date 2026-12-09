@@ -1,3 +1,4 @@
+/* global chrome */
 // Upgrade an isolated Quick Apply profile using Chromium and the real Windows native helpers.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -32,7 +33,8 @@ function previousRelease() {
       const difference = Number(match[index]) - Number(version[index])
       if (difference) return difference < 0
     }
-    return false
+    // The next-release branch can still have the version of the latest tag.
+    return true
   })
 }
 
@@ -75,7 +77,7 @@ async function waitFor(predicate, description, timeout = 20_000) {
     if (await predicate()) return
     await delay(200)
   }
-  throw Error('Timed out waiting for ' + description)
+  throw Error('Timed out waiting for ' + description + (newBroker ? ' status=' + JSON.stringify(newBroker.status()) : ''))
 }
 
 const html = `<!doctype html>
@@ -90,6 +92,7 @@ const html = `<!doctype html>
 </form>`
 const sha = file => createHash('sha256').update(readFileSync(file)).digest('hex')
 const hostHash = assets => JSON.parse(readFileSync(join(assets, 'chrome-bridge', 'metadata.json'), 'utf8')).sha256
+const extensionVersion = folder => JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8')).version
 const noBrowserLaunch = async () => { throw Error('The fixture must use its existing Chromium profile') }
 function check(description, result) {
   assert.ok(result, description)
@@ -109,6 +112,21 @@ let worktreeAdded = false
 let junctionAdded = false
 let registryKeys = []
 let browser, oldBroker, newBroker, db
+let posts = 0
+
+async function launchBrowser(folder) {
+  browser = await chromium.launchPersistentContext(join(root, 'chrome'), {
+    executablePath: process.env.RASED_TEST_CHROME || chromium.executablePath(),
+    headless: true,
+    env: { ...process.env, PATH: join(process.env.SystemRoot, 'System32') },
+    args: [`--disable-extensions-except=${folder}`, `--load-extension=${folder}`],
+    ignoreDefaultArgs: ['--disable-extensions']
+  })
+  await browser.route('https://mostaql.com/**', route => {
+    if (route.request().method() !== 'GET') posts++
+    return route.fulfill({ contentType: 'text/html', body: html })
+  })
+}
 
 try {
   console.log(`Testing Quick Apply upgrade from ${tag}`)
@@ -132,6 +150,9 @@ try {
   const newHostSha = hostHash(newAssets)
   const helperChanged = oldHostSha !== newHostSha
   if (!helperChanged) console.log(`The native helper is unchanged since ${tag}.`)
+  const oldExtension = join(oldAssets, 'chrome-extension'), newExtension = join(newAssets, 'chrome-extension')
+  const oldVersion = extensionVersion(oldExtension), newVersion = extensionVersion(newExtension)
+  assert.notEqual(oldVersion, newVersion, 'Choose a release tag with an older extension version')
 
   const quickApply = { enabled: true, template: 'Upgrade fixture — never submit', budgetPositionPercent: 50, extraDays: 1 }
   const oldSettings = { ...Old.defaultSettings(), quickApply }
@@ -140,21 +161,11 @@ try {
   await oldBroker.start()
   await oldBroker.prepare()
   check(`${tag} installed its helper`, sha(helper) === oldHostSha)
+  check(`${tag} installed its extension`, extensionVersion(oldBroker.setup.folder) === oldVersion)
   const tokenPath = join(link, 'bridge-token')
   const oldToken = readFileSync(tokenPath, 'utf8')
 
-  browser = await chromium.launchPersistentContext(join(root, 'chrome'), {
-    executablePath: process.env.RASED_TEST_CHROME || chromium.executablePath(),
-    headless: true,
-    env: { ...process.env, PATH: join(process.env.SystemRoot, 'System32') },
-    args: [`--disable-extensions-except=${oldBroker.setup.folder}`, `--load-extension=${oldBroker.setup.folder}`],
-    ignoreDefaultArgs: ['--disable-extensions']
-  })
-  let posts = 0
-  await browser.route('https://mostaql.com/**', route => {
-    if (route.request().method() !== 'GET') posts++
-    return route.fulfill({ contentType: 'text/html', body: html })
-  })
+  await launchBrowser(oldBroker.setup.folder)
   const popup = await browser.newPage()
   await popup.goto(`chrome-extension://${Old.EXTENSION_ID}/popup.html`)
   const worker = browser.serviceWorkers()[0] ?? await browser.waitForEvent('serviceworker')
@@ -203,16 +214,40 @@ try {
   check('Transport token matches the helper update state', /^[a-f0-9]{64}$/.test(newToken) && (newToken !== oldToken) === helperChanged)
   check('Helper config carries the current token', JSON.parse(readFileSync(join(link, 'bridge', 'host-config.json'), 'utf8')).token === newToken)
   check('Chrome remains registered without pressing Prepare', newBroker.status().registered && newBroker.status().installed)
+  check('The installed manifest and extension files refreshed automatically',
+    extensionVersion(newBroker.setup.folder) === newVersion &&
+    ['metadata.json', 'background.js', 'content.js'].every(file => sha(join(newBroker.setup.folder, file)) === sha(join(newExtension, file))))
   // The installed extension retries Native Messaging on its own.
   await waitFor(() => newBroker.status().clients.some(client => client.connected), 'automatic reconnection', 120_000)
   const { clients, pairing } = newBroker.status()
-  check('The original client reconnected without re-pairing',
-    clients.length === 1 && clients[0].id === pairedId && clients[0].connected && pairing.length === 0)
-  check('Quick Apply starts after the upgrade', (await newBroker.quick(2)).ok)
-  await waitFor(() => newBroker.status().lastJob?.phase === 'ready', 'the new Quick Apply form fill')
+  check('The still-loaded extension reconnects without re-pairing and is marked outdated',
+    clients.length === 1 && clients[0].id === pairedId && clients[0].connected && clients[0].version === oldVersion && clients[0].outdated && pairing.length === 0)
+  check('Fixed-price Quick Apply works before reloading the extension', (await newBroker.quick(2)).ok)
+  await waitFor(() => newBroker.status().lastJob?.phase === 'ready', 'the post-upgrade fixed-price form fill')
   const page = browser.pages().find(page => page.url() === 'https://mostaql.com/project/2')
   check('The form contains the Quick Apply template', page && await page.locator('#bid__details').inputValue() === quickApply.template)
   check('No offers submitted', posts === 0 && await page.evaluate(() => !globalThis.submissions))
+
+  // Press Reload, as the user does on the extensions page: Chrome re-reads the refreshed files
+  // (a plain browser restart can keep running the cached service worker) and keeps extension storage.
+  const extensionsPage = await browser.newPage()
+  await extensionsPage.goto('chrome://extensions/')
+  // Users reload from the extensions page in Developer mode; without it Chromium disables a reloaded unpacked extension.
+  await extensionsPage.evaluate(async id => {
+    await chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true })
+    await chrome.developerPrivate.reload(id, { failQuietly: true })
+  }, New.EXTENSION_ID)
+  await extensionsPage.close()
+  const reloadedPopup = await browser.newPage()
+  await waitFor(async () => {
+    try { await reloadedPopup.goto(`chrome-extension://${New.EXTENSION_ID}/popup.html`); return true } catch { return false }
+  }, 'the extension to come back after Reload')
+  await waitFor(() => {
+    const { clients, pairing, selectedId } = newBroker.status()
+    return clients.length === 1 && selectedId === pairedId && pairing.length === 0 &&
+      clients[0].id === pairedId && clients[0].connected && clients[0].version === newVersion && !clients[0].outdated
+  }, 'the reloaded extension to reconnect with its original pairing')
+  console.log('PASS The reloaded extension reconnected with the new version and is no longer outdated')
   console.log('QUICK APPLY UPGRADE PASSED')
 } finally {
   // Try each cleanup even if an earlier cleanup fails.

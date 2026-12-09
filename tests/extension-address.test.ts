@@ -162,6 +162,7 @@ it.each(['win32', 'linux'] as const)('replaces a helper left by an older version
   const temp = await fs.mkdtemp(join(tmpdir(), 'rased-extension-refresh-'))
   try {
     const assets = join(temp, 'assets'), bridgeAssets = join(assets, 'chrome-bridge'), profile = join(temp, 'app')
+    const extensionAssets = join(assets, 'chrome-extension')
     const host = 'authenticated native host', sha256 = createHash('sha256').update(host).digest('hex')
     await fs.mkdir(bridgeAssets, { recursive: true })
     await fs.writeFile(join(bridgeAssets, hostBinaryName(platform)), host)
@@ -169,13 +170,23 @@ it.each(['win32', 'linux'] as const)('replaces a helper left by an older version
     const pipe = platform === 'win32' ? String.raw`\\.\pipe\rased-extension-` + 'a'.repeat(24) : '/tmp/' + socketName
     const setup = new ExtensionSetup(profile, assets, pipe, token, HOST_NAME, join(temp, 'hosts'), platform)
     const executable = join(setup.hostFolder, hostBinaryName(platform))
+    await fs.mkdir(extensionAssets, { recursive: true })
+    await fs.mkdir(setup.folder, { recursive: true })
+    await fs.writeFile(join(extensionAssets, 'metadata.json'), '{"sha256":"current"}')
+    await fs.writeFile(join(extensionAssets, 'background.js'), 'current extension')
+    await fs.writeFile(join(setup.folder, 'metadata.json'), '{"sha256":"legacy"}')
+    await fs.writeFile(join(setup.folder, 'background.js'), 'legacy extension')
+    setup.installed = true
     expect(await setup.refreshHost()).toBe('not-registered')
+    expect(await fs.readFile(join(setup.folder, 'background.js'), 'utf8')).toBe('legacy extension')
     await fs.mkdir(setup.hostFolder, { recursive: true })
     await fs.writeFile(executable, 'legacy native host')
     await fs.writeFile(join(setup.hostFolder, 'host-config.json'), JSON.stringify({ pipe: 'old', token }))
     setup.registration.chrome.registered = true
     expect(await setup.refreshHost()).toBe('updated')
     expect(await fs.readFile(executable, 'utf8')).toBe(host)
+    expect(await fs.readFile(join(setup.folder, 'background.js'), 'utf8')).toBe('current extension')
+    expect(await fs.readFile(join(profile, 'extension-backup', 'background.js'), 'utf8')).toBe('legacy extension')
     // A legacy helper may have leaked the old token, so replacing it issues a new one.
     expect(setup.token).toMatch(/^[a-f0-9]{64}$/)
     expect(setup.token).not.toBe(token)
@@ -185,6 +196,7 @@ it.each(['win32', 'linux'] as const)('replaces a helper left by an older version
     const rotated = setup.token
     expect(await setup.refreshHost()).toBe('current')
     expect(setup.token).toBe(rotated)
+    expect(await fs.readFile(join(profile, 'extension-backup', 'background.js'), 'utf8')).toBe('legacy extension')
     expect((await fs.readdir(setup.hostFolder)).sort()).toEqual([hostBinaryName(platform), 'host-config.json'].sort())
     // A config left stale by an interrupted update is repaired on the next attempt.
     await fs.writeFile(config, '{"pipe":"old"')

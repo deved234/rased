@@ -176,5 +176,6 @@ export function quickApplyTelemetryError(phase: string, message?: string): Quick
   if (phase === 'needs-login') return 'login_required'
   if (phase === 'draft-exists') return 'draft_exists'
   if (phase === 'expired') return 'expired'
+  if (message === 'extension-outdated') return 'other'
   return telemetryError(message ?? (phase === 'ready' ? undefined : phase))
 }

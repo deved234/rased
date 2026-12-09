@@ -13,13 +13,25 @@ import { answerChallenge, verifyProof } from './bridgeAuth.js'
 import { FrameReader, encodeFrame } from './framing.js'
 import { ExtensionSetup } from './setup.js'
 import { installedExtensionBrowsers } from './browsers.js'
-import { resolveExtensionBrowser, type ExtensionBrowser } from '../../shared/extension/browsers.js'
+import { EXTENSION_BROWSERS, resolveExtensionBrowser, type ExtensionBrowser } from '../../shared/extension/browsers.js'
 import { protectExtensionDirectory } from './protect.js'
 import { getProposalDraft } from '../../storage/proposalDrafts.js'
 import { QUICK_TEXT_MAX, validQuickMode, type QuickApplyResult, type QuickTextSource } from '../../shared/quickApply.js'
 
-interface Paired { id:string; label:string; hash:string; version:string }
-interface Peer { socket:Socket; id?:string; approved:boolean }
+interface ClientInfo { version:string; browser:ExtensionBrowser }
+interface Paired extends ClientInfo { id:string; label:string; hash:string }
+interface Peer { socket:Socket; id?:string; info?:ClientInfo; approved:boolean }
+const clientBrowser = (value: unknown): ExtensionBrowser => EXTENSION_BROWSERS.find(browser => browser === value) ?? 'chrome'
+const validVersion = (value: unknown): value is string => typeof value === 'string' && /^\d{1,5}(?:\.\d{1,5}){0,3}$/.test(value)
+const currentVersion = EXTENSION_VERSION.split('.').map(Number)
+function isOutdated(version: string): boolean {
+  const client = version.split('.').map(Number)
+  for (const [index, current] of currentVersion.entries()) {
+    const part = client[index] ?? 0
+    if (part !== current) return part < current
+  }
+  return false
+}
 const hash=(v:string)=>createHash('sha256').update(v).digest('hex')
 const equal=(a:string,b:string)=>a.length===b.length && timingSafeEqual(Buffer.from(a),Buffer.from(b))
 async function prepareUnixSocket(socketPath:string):Promise<void> {
@@ -49,12 +61,15 @@ export class ExtensionBroker {
   readonly setup:ExtensionSetup
   private server:Server|null=null
   private peers=new Set<Peer>()
-  private extensionSeen=false
+  private extensionSeen=new Set<ExtensionBrowser>()
+  // Browser of the most recent extension hello; Automatic follows it so an extension
+  // loaded in Edge or Brave is not hidden behind a Chrome that is merely installed.
+  private lastSeen:ExtensionBrowser|null=null
   private setupWork:Promise<void>|null=null
   private paired:Paired[]=[]
-  private selected:string|null=null
+  private selected:Partial<Record<ExtensionBrowser,string>>={}
   private pending=new Map<string,{peer:Peer;code:string;expiresAt:number}>()
-  private job:{message:PrepareJob;projectId:number;clientId:string;sent:boolean;timer:NodeJS.Timeout;browser:ExtensionBrowser;textSource?:QuickTextSource;owner?:string}|null=null
+  private job:{message:PrepareJob;projectId:number;clientId:string;recurring:boolean;peer?:Peer;timer:NodeJS.Timeout;browser:ExtensionBrowser;textSource?:QuickTextSource;owner?:string}|null=null
   private last:ExtensionStatus['lastJob']=null
   private reservation:string|null=null
   private closed=false
@@ -69,7 +84,19 @@ export class ExtensionBroker {
     if(!secret(token)){token=randomBytes(32).toString('hex');writeFileSync(tokenFile,token)}
     const pipe=bridgeAddress(root)
     this.setup=new ExtensionSetup(root,assets,pipe,token,hostName,nativeHostsDir)
-    try{const cfg=JSON.parse(getSettingRaw(db,'extension-pairing')??'{}') as {clients:Paired[];selected:string|null};this.paired=(cfg.clients??[]).filter(p=>nonce(p.id)&&secret(p.hash)&&typeof p.label==='string').slice(0,10);this.selected=this.paired.some(p=>p.id===cfg.selected)?cfg.selected:null}catch{ /* invalid local config */ }
+    try {
+      const cfg: unknown = JSON.parse(getSettingRaw(db,'extension-pairing') ?? '{}')
+      if (record(cfg) && Array.isArray(cfg.clients)) {
+        for (const entry of cfg.clients) {
+          if (this.paired.length >= 10) break
+          if (!record(entry) || !nonce(entry.id) || !secret(entry.hash) || typeof entry.label !== 'string') continue
+          const browser = clientBrowser(entry.browser)
+          this.paired.push({ id:entry.id, label:entry.label, hash:entry.hash, browser, version:validVersion(entry.version) ? entry.version : '0.0.0' })
+          const selected = record(cfg.selected) ? cfg.selected[browser] : cfg.selected
+          if (selected === entry.id) this.selected[browser] = entry.id
+        }
+      }
+    } catch { /* invalid local config */ }
     // Unsent leases can be retried on an explicit click. Uncertain handoffs are
     // cancelled instead of replaying a possibly completed form write.
     db.exec("UPDATE extension_jobs SET activated_at=NULL,phase='issued' WHERE phase IN ('claimed','waiting-client')")
@@ -103,7 +130,7 @@ export class ExtensionBroker {
       })
       socket.on('data',b=>{try{reader.push(b)}catch{socket.destroy()}})
       socket.on('error',()=>undefined)
-      socket.on('close',()=>{clearTimeout(deadline);this.peers.delete(peer);for(const [id,p] of this.pending)if(p.peer===peer)this.pending.delete(id);if(this.job?.sent&&this.job.clientId===peer.id)this.finish('failed','connection-lost');this.changed()})
+      socket.on('close',()=>{clearTimeout(deadline);this.peers.delete(peer);for(const [id,p] of this.pending)if(p.peer===peer)this.pending.delete(id);if(this.job?.peer===peer)this.finish('failed','connection-lost');this.changed()})
     })
     await new Promise<void>((resolve,reject)=>{this.server!.once('error',reject);this.server!.listen(this.setup.pipe,resolve)})
     // Node removes the Unix socket it bound when the server closes.
@@ -117,15 +144,22 @@ export class ExtensionBroker {
   private receive(peer:Peer,v:unknown):void {
     if(!record(v))throw Error('bad-message')
     if(v.type==='hello'){
-      if(!nonce(v.clientId)||v.protocol!==PROTOCOL_VERSION||v.version!==EXTENSION_VERSION)throw Error('incompatible-extension')
+      if(!nonce(v.clientId)||v.protocol!==PROTOCOL_VERSION||!validVersion(v.version))throw Error('incompatible-extension')
       if(peer.id&&peer.id!==v.clientId)throw Error('changed-client')
       peer.id=v.clientId
-      this.extensionSeen=true
+      const browser = clientBrowser(v.browser)
+      peer.info={version:v.version,browser}
+      this.extensionSeen.add(browser)
+      this.lastSeen=browser
       const known=this.paired.find(p=>p.id===v.clientId)
       peer.approved=!!(known&&secret(v.token)&&equal(hash(v.token),known.hash))
-      if(peer.approved){
+      if(peer.approved&&known){
         for(const other of this.peers)if(other!==peer&&other.id===peer.id)other.socket.destroy()
-        if(known&&known.version!==v.version){known.version=v.version;this.persist()}
+        if(known.browser!==browser&&this.selected[known.browser]===known.id){
+          delete this.selected[known.browser]
+          this.selected[browser]??=known.id
+        }
+        if(known.version!==v.version||known.browser!==browser){Object.assign(known,peer.info);this.persist()}
         this.send(peer,{type:'connected',language:this.settings().language})
         this.deliver()
       }
@@ -138,7 +172,7 @@ export class ExtensionBroker {
       const p=this.pending.get(peer.id)!;this.send(peer,{type:'pair-code',code:p.code,expiresAt:p.expiresAt});this.changed();return
     }
     if(!peer.approved)throw Error('not-paired')
-    if(v.type==='result'&&this.job?.sent&&peer.id===this.job.clientId&&v.requestId===this.job.message.requestId){
+    if(v.type==='result'&&this.job?.peer===peer&&v.requestId===this.job.message.requestId){
       if(typeof v.phase!=='string'||!phases.includes(v.phase as JobPhase))throw Error('bad-phase')
       const phase=v.phase as JobPhase
       if(['waiting-client','opening','cancelled'].includes(phase))throw Error('invalid-transition')
@@ -150,23 +184,29 @@ export class ExtensionBroker {
   }
   approve(id:string,code:string,label:string):boolean {
     const p=this.pending.get(id)
-    if(!p||p.expiresAt<Date.now()||p.code!==code||!label.trim()||label.length>60||this.paired.length>=10)return false
+    if(!p?.peer.info||p.peer.info.browser!==this.browser()||p.expiresAt<Date.now()||p.code!==code||!label.trim()||label.length>60||this.paired.length>=10)return false
     const token=randomBytes(32).toString('hex')
-    this.paired=this.paired.filter(x=>x.id!==id).concat({id,label:label.trim(),hash:hash(token),version:EXTENSION_VERSION})
-    this.selected=id;this.pending.delete(id);p.peer.approved=true;this.send(p.peer,{type:'paired',token,language:this.settings().language});this.persist();return true
+    this.paired=this.paired.filter(x=>x.id!==id).concat({id,label:label.trim(),hash:hash(token),...p.peer.info})
+    this.selected[p.peer.info.browser]=id;this.pending.delete(id);p.peer.approved=true;this.send(p.peer,{type:'paired',token,language:this.settings().language});this.persist();return true
   }
-  select(id:string):boolean {if(!this.paired.some(p=>p.id===id))return false;this.cancel();this.selected=id;this.persist();return true}
-  revoke(id:string):boolean {this.cancel();this.paired=this.paired.filter(p=>p.id!==id);for(const p of this.peers)if(p.id===id){this.send(p,{type:'revoked'});p.approved=false}if(this.selected===id)this.selected=null;this.persist();return true}
+  select(id:string):boolean {const browser=this.browser();if(!this.paired.some(p=>p.id===id&&p.browser===browser))return false;this.cancel();this.selected[browser]=id;this.persist();return true}
+  revoke(id:string):boolean {this.cancel();this.paired=this.paired.filter(p=>p.id!==id);for(const p of this.peers)if(p.id===id){this.send(p,{type:'revoked'});p.approved=false}for(const browser of EXTENSION_BROWSERS)if(this.selected[browser]===id)delete this.selected[browser];this.persist();return true}
   browser(choice = this.settings().extensionBrowser): ExtensionBrowser {
-    return resolveExtensionBrowser(choice, choice === 'auto' ? installedExtensionBrowsers() : [])
+    if (choice !== 'auto') return choice
+    if (this.lastSeen) return this.lastSeen
+    return EXTENSION_BROWSERS.find(browser => this.selectedClient(browser)) ?? resolveExtensionBrowser(choice, installedExtensionBrowsers())
   }
-  available(browser = this.browser()):boolean {return this.setup.installed&&this.setup.registration[browser].registered&&!!this.selected}
+  private selectedClient(browser:ExtensionBrowser):Paired|undefined {return this.paired.find(p=>p.browser===browser&&p.id===this.selected[browser])}
+  private connectedPeer(client:Paired):Peer|undefined {return [...this.peers].find(p=>p.approved&&!p.socket.destroyed&&p.id===client.id&&p.info?.browser===client.browser)}
+  available(browser = this.browser()):boolean {return this.setup.installed&&this.setup.registration[browser].registered&&!!this.selectedClient(browser)}
   status():ExtensionStatus {
     const browserChoice = this.settings().extensionBrowser
     const installedBrowsers = installedExtensionBrowsers()
-    const browser = resolveExtensionBrowser(browserChoice, installedBrowsers)
-    const clients=this.paired.map(p=>({id:p.id,label:p.label,version:p.version,selected:p.id===this.selected,connected:[...this.peers].some(x=>x.approved&&x.id===p.id)}))
-    return {browser,browserChoice,installedBrowsers,installed:this.setup.installed,registered:this.setup.registration[browser].registered,extensionSeen:this.extensionSeen||clients.some(p=>p.connected),folder:this.setup.folder,extensionVersion:EXTENSION_VERSION,clients,pairing:[...this.pending].map(([id,p])=>({id,code:p.code,expiresAt:p.expiresAt})),selectedId:this.selected,lastJob:this.last,protocolReady:this.protocolReady,error:this.setup.error}
+    const browser = this.browser(browserChoice)
+    const selectedId=this.selectedClient(browser)?.id??null
+    const clients=this.paired.filter(p=>p.browser===browser).map(p=>({id:p.id,label:p.label,browser:p.browser,version:p.version,outdated:isOutdated(p.version),selected:p.id===selectedId,connected:!!this.connectedPeer(p)}))
+    const pairing=[...this.pending].filter(([,p])=>p.peer.info?.browser===browser).map(([id,p])=>({id,code:p.code,expiresAt:p.expiresAt}))
+    return {browser,browserChoice,installedBrowsers,installed:this.setup.installed,registered:this.setup.registration[browser].registered,extensionSeen:this.extensionSeen.has(browser),folder:this.setup.folder,extensionVersion:EXTENSION_VERSION,clients,pairing,selectedId,lastJob:this.last,protocolReady:this.protocolReady,error:this.setup.error}
   }
   async prepare():Promise<void>{
     if(this.closed||this.job||this.reservation)throw Error('busy')
@@ -179,13 +219,15 @@ export class ExtensionBroker {
   }
   ticket(id:number):string|null {return this.available()&&this.settings().quickApply.enabled&&sourceAllowed(getProjectById(this.db,id)?.source)?issueExtensionTicket(this.db,id):null}
   preflight(id:number, owner?:string):QuickApplyResult {
-    if(this.closed||!this.available())return {ok:false,error:'not-ready'}
+    const browser = this.browser()
+    if(this.closed||!this.available(browser))return {ok:false,error:'not-ready'}
     if(this.setupWork||this.job||(this.reservation!==null&&this.reservation!==owner))return {ok:false,error:'busy'}
     if(!this.settings().quickApply.enabled)return {ok:false,error:'disabled'}
     const project=getProjectById(this.db,id)
     if(!project)return {ok:false,error:'invalid-project'}
     if(!sourceAllowed(project.source))return {ok:false,error:'unsupported-source'}
     if(!projectDestination(project.url,project.source,project.externalId))return {ok:false,error:'invalid-project'}
+    if(project.source==='mostaql'&&project.projectType==='recurring'&&isOutdated(this.selectedClient(browser)!.version))return {ok:false,error:'extension-outdated'}
     return {ok:true}
   }
   reserve(owner:string):boolean {if(this.closed||this.setupWork||this.job||this.reservation)return false;this.reservation=owner;return true}
@@ -195,14 +237,15 @@ export class ExtensionBroker {
   async activate(ticket:string, mode:QuickTextSource='template', expectedText?:string, owner?:string):Promise<QuickApplyResult> {
     if(!validQuickMode(mode))return {ok:false,error:'invalid-project'}
     const browser = this.browser()
-    if(this.closed||!this.available(browser))return {ok:false,error:'not-ready'}
+    const client = this.selectedClient(browser)
+    if(this.closed||!client||!this.available(browser))return {ok:false,error:'not-ready'}
     if(this.setupWork||this.job||(this.reservation!==null&&this.reservation!==owner))return {ok:false,error:'busy'}
     if(!this.settings().quickApply.enabled)return {ok:false,error:'disabled'}
     const row=claimExtensionTicket(this.db,ticket)
     if(!row){
       const previous=storedExtensionTicket(this.db,ticket)
-      if(previous&&previous.expires_at>Date.now()&&['ready','needs-input','draft-exists'].includes(previous.phase)&&previous.client_id===this.selected){
-        const peer=[...this.peers].find(p=>p.approved&&p.id===previous.client_id)
+      if(previous&&previous.expires_at>Date.now()&&['ready','needs-input','draft-exists'].includes(previous.phase)&&previous.client_id===client.id){
+        const peer=this.connectedPeer(client)
         if(peer){this.send(peer,{type:'focus',requestId:previous.request_id});return {ok:true}}
       }
       return {ok:false,error:'invalid-project'}
@@ -211,6 +254,13 @@ export class ExtensionBroker {
     if(!project||!sourceAllowed(project.source)||!projectDestination(project.url,project.source,project.externalId)){
       updateExtensionJob(this.db,row.request_id,'failed',null,'invalid-project')
       return {ok:false,error:'invalid-project'}
+    }
+    const recurring = project.source==='mostaql'&&project.projectType==='recurring'
+    if(recurring&&isOutdated(client.version)){
+      updateExtensionJob(this.db,row.request_id,'failed',client.id,'extension-outdated')
+      this.last={requestId:row.request_id,projectId:project.id,phase:'failed',browser,delivered:false,text:mode,error:'extension-outdated'}
+      this.changed()
+      return {ok:false,error:'extension-outdated'}
     }
 
     const cfg=this.settings()
@@ -224,10 +274,10 @@ export class ExtensionBroker {
       return {ok:false,error:'message-too-large'}
     }
 
-    this.job={message,projectId:project.id,clientId:this.selected!,sent:false,timer:setTimeout(()=>this.finish('expired','client-timeout'),20000),browser,textSource:mode,owner}
+    this.job={message,projectId:project.id,clientId:client.id,recurring,timer:setTimeout(()=>this.finish('expired','client-timeout'),20000),browser,textSource:mode,owner}
     this.setPhase('waiting-client');this.deliver()
     const job=this.job
-    if(job&&!job.sent){
+    if(job&&!job.peer){
       try{await this.launch(job.browser)}catch{
         // A slow launch failure must not cancel a job started after this call.
         if(this.job===job)this.finish('failed','browser-unavailable')
@@ -236,6 +286,7 @@ export class ExtensionBroker {
     }
     if(owner&&this.reservation!==owner)return {ok:false,error:'blocked'}
     if(this.last?.requestId===row.request_id&&this.last.phase==='cancelled')return {ok:false,error:'blocked'}
+    if(this.last?.requestId===row.request_id&&this.last.error==='extension-outdated')return {ok:false,error:'extension-outdated'}
     return {ok:true}
   }
   async quick(id:number, mode:QuickTextSource='template', expectedText?:string, owner?:string):Promise<QuickApplyResult> {
@@ -247,20 +298,24 @@ export class ExtensionBroker {
     return this.activate(new URL(url).searchParams.get('ticket')!,mode,expectedText,owner)
   }
   private deliver():void {
-    if(!this.job||this.job.sent||this.job.message.expiresAt<=Date.now())return
-    const peer=[...this.peers].find(p=>p.approved&&p.id===this.job!.clientId)
+    const job=this.job
+    if(!job||job.peer||job.message.expiresAt<=Date.now())return
+    const client=this.selectedClient(this.browser())
+    if(client?.id!==job.clientId||client.browser!==job.browser){this.cancel();return}
+    const peer=this.connectedPeer(client)
     if(!peer)return
-    this.job.sent=true;clearTimeout(this.job.timer);this.job.message.expiresAt=Date.now()+30000;this.job.timer=setTimeout(()=>this.finish('expired','form-timeout'),30000)
-    this.setPhase('opening');this.send(peer,this.job.message)
+    if(job.recurring&&isOutdated(client.version)){this.finish('failed','extension-outdated');return}
+    job.peer=peer;clearTimeout(job.timer);job.message.expiresAt=Date.now()+30000;job.timer=setTimeout(()=>this.finish('expired','form-timeout'),30000)
+    this.setPhase('opening');this.send(peer,job.message)
   }
-  private setPhase(phase:JobPhase):void {if(!this.job)return;this.last={requestId:this.job.message.requestId,projectId:this.job.projectId,phase,browser:this.job.browser,text:this.job.textSource};updateExtensionJob(this.db,this.job.message.requestId,phase,this.job.clientId);this.changed()}
+  private setPhase(phase:JobPhase):void {if(!this.job)return;this.last={requestId:this.job.message.requestId,projectId:this.job.projectId,phase,browser:this.job.browser,delivered:!!this.job.peer,text:this.job.textSource};updateExtensionJob(this.db,this.job.message.requestId,phase,this.job.clientId);this.changed()}
   private finish(phase:JobPhase,error?:string,price?:number,days?:number):void {
     if(!this.job)return
     const job=this.job;clearTimeout(job.timer)
-    this.last={requestId:job.message.requestId,projectId:job.projectId,phase,browser:job.browser,error,price,days,text:job.textSource}
+    this.last={requestId:job.message.requestId,projectId:job.projectId,phase,browser:job.browser,delivered:!!job.peer,error,price,days,text:job.textSource}
     updateExtensionJob(this.db,job.message.requestId,phase,job.clientId,error)
-    if(!job.sent)this.db.prepare("UPDATE extension_jobs SET activated_at=NULL,phase='issued' WHERE request_id=?").run(job.message.requestId)
-    for(const p of this.peers)if(p.approved&&p.id===job.clientId)this.send(p,{type:'cancel',requestId:job.message.requestId})
+    if(!job.peer)this.db.prepare("UPDATE extension_jobs SET activated_at=NULL,phase='issued' WHERE request_id=?").run(job.message.requestId)
+    else this.send(job.peer,{type:'cancel',requestId:job.message.requestId})
     this.job=null;this.changed()
   }
   // Replace a helper left by an older version; retry while a browser holds it open.

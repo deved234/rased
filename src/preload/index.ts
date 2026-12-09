@@ -150,7 +150,7 @@ const api: RasedApi = {
   onDetailsChanged: (cb: (e: DetailsChangedEvent) => void) => sub(IPC.detailsChanged, cb),
   onNavigate: (cb: (e: NavigateEvent) => void) => sub(IPC.navigate, cb),
   onPlayBeep: (cb: () => void) => sub(IPC.playBeep, cb),
-  onOpenSettings: (cb: (section?: 'ai') => void) => sub(IPC.openSettings, cb)
+  onOpenSettings: (cb: (section?: 'ai' | 'quick') => void) => sub(IPC.openSettings, cb)
 }
 
 contextBridge.exposeInMainWorld('rased', api)

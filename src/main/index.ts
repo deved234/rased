@@ -188,6 +188,12 @@ async function activateExtensionUrl(raw:string):Promise<void> {
   if (!applicationAccessAllowed()) { win?.show(); return }
   const result=await extension?.activate(ticket)
   if(!result||!result.ok){
+    if (result?.error === 'extension-outdated') {
+      win?.show()
+      win?.webContents.send(IPC.openSettings, 'quick')
+      if (!testHarness) void dialog.showMessageBox({ type:'info', message:settings.language === 'ar' ? 'أعد تحميل إضافة راصد في متصفحك، ثم حاول مرة أخرى.' : 'Reload the RASED extension in your browser, then try again.' })
+      return
+    }
     win?.show();win?.webContents.send(IPC.openSettings, result && !result.ok && result.error === 'text-empty' ? 'ai' : undefined)
     if(!testHarness)void dialog.showMessageBox({type:'info',message:result && !result.ok && result.error === 'text-empty' ? (settings.language === 'ar' ? 'أضف قالبًا للبروفايل الافتراضي أو استخدم التقديم السريع بمساعد العروض' : 'Add a template to the default profile or use Quick Apply with Assistant') : settings.language==='ar'?'تعذر بدء التقديم السريع. راجع ربط المتصفح وإعدادات القالب، أو ابدأ من بطاقة المشروع.':'Quick Apply could not start. Check your browser pairing and template, or start from the project card.'})
   }
@@ -289,7 +295,7 @@ function extensionChanged(): void {
   lastQuickTelemetry = job
   quickTelemetryRequest = ''
   const outcome = job.phase === 'ready' ? 'success' : job.phase === 'cancelled' ? 'cancelled' : 'failed'
-  if (job.browser === 'edge' || job.browser === 'brave') telemetry?.record('feature_used', { feature: job.browser === 'edge' ? 'quick_apply_edge' : 'quick_apply_brave', outcome })
+  if (job.delivered && (job.browser === 'edge' || job.browser === 'brave')) telemetry?.record('feature_used', { feature: job.browser === 'edge' ? 'quick_apply_edge' : 'quick_apply_brave', outcome })
   const source = db?.isOpen ? getProjectById(db, job.projectId)?.source : null
   if (source === 'mostaql' || source === 'nafezly') telemetry?.record('quick_apply_result', { source, outcome, error: quickApplyTelemetryError(job.phase, job.error), duration: durationBucket(Date.now() - quickTelemetryStarted) })
 }
@@ -438,7 +444,7 @@ function publishSettings(s: AppSettings): void {
   telemetry?.language(s.language)
   applyMonitoringSettings(previous, s)
   kaf?.settingsChanged()
-  if(!s.quickApply.enabled){quickAssistant?.cancel();extension?.cancel()}
+  if(!s.quickApply.enabled||previous.extensionBrowser!==s.extensionBrowser){quickAssistant?.cancel();extension?.cancel()}
   applyAutoStart()
   broadcast(IPC.settingsChanged, s)
   if (previous.extensionBrowser !== s.extensionBrowser) extensionChanged()
@@ -2146,8 +2152,8 @@ function registerIpc(): void {
   ipcMain.handle(IPC.updateSettings, (_e, patch: AppSettingsPatch) => {
     if (!localSender(_e)) throw new Error('untrusted-sender')
     if (patch?.quickApply !== undefined && !validQuickApply({ ...patch.quickApply, template: settings.quickApply.template })) throw new Error('invalid-quick-apply-settings')
-    if(patch?.quickApply?.enabled&&!extension?.available())throw Error('extension-not-paired')
     const next = mergeSettings(settings, patch ?? {})
+    if(patch?.quickApply?.enabled&&!extension?.available(extension.browser(next.extensionBrowser)))throw Error('extension-not-paired')
     saveSettings(next)
     compactWin?.setAlwaysOnTop(next.ui.compactAlwaysOnTop)
     emitHealth()
@@ -3122,7 +3128,7 @@ function applySettingsImport(mode: unknown, applyStartup: boolean): ImportSummar
   settings = next
   applyMonitoringSettings(previous, next)
   kaf?.settingsChanged()
-  if (!next.quickApply.enabled) extension?.cancel()
+  if (!next.quickApply.enabled || previous.extensionBrowser !== next.extensionBrowser) extension?.cancel()
   applyAutoStart()
   broadcast(IPC.settingsChanged, next)
   if (previous.extensionBrowser !== next.extensionBrowser) extensionChanged()

@@ -15,6 +15,7 @@ import { sourceName } from '../sourceCopy.js'
 import { AI_NAMES, aiErrorText, defaultAiSettings, sanitizeSelection, type AiSelection, type AiSetup } from '@shared/ai.js'
 import { AiModelPicker } from '../components/AiModelPicker.js'
 import { activePhase, quickErrorText, useExtensionStatus } from '../components/extensionStatus.js'
+import { openExtensionWizard } from '../components/ExtensionWizard.js'
 
 export function ProposalView({ lang, projectId }: { lang: Lang; projectId: number }): React.ReactElement {
   const ar = lang === 'ar'
@@ -112,7 +113,8 @@ export function ProposalView({ lang, projectId }: { lang: Lang; projectId: numbe
     try {
       if (draft.proposal !== saved && !(await save())) return
       const result = await rased.quickApplyProject(projectId, 'draft', expectedText)
-      if (!result.ok) setError(quickErrorText(result.error, ar, extension?.browser))
+      if (!result.ok && result.error === 'not-ready') openExtensionWizard()
+      else if (!result.ok) setError(quickErrorText(result.error, ar, extension?.browser))
     } catch { setError(quickErrorText('not-ready', ar, extension?.browser)) }
     finally { preparingRef.current = false; setPreparing(false) }
   }

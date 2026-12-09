@@ -7,7 +7,7 @@ import { defaultProfile } from '@shared/proposalProfiles.js'
 import { go } from '../router.js'
 import { rased } from '../api.js'
 import { useUnsavedChanges } from '../components/useUnsavedChanges.js'
-import { activePhase, phaseText, useExtensionStatus } from '../components/extensionStatus.js'
+import { activePhase, extensionReloadText, phaseText, useExtensionStatus } from '../components/extensionStatus.js'
 import { ExtensionBrowserPicker } from '../components/ExtensionBrowserPicker.js'
 import { openExtensionWizard } from '../components/ExtensionWizard.js'
 export function QuickApplySettings({settings}:{settings:AppSettings}):React.ReactElement {
@@ -59,6 +59,7 @@ export function QuickApplySettings({settings}:{settings:AppSettings}):React.Reac
       </div>
       <button className="btn primary extension-wizard-launch" data-tour="quick-apply" onClick={openExtensionWizard}>{status?.selectedId?(ar?'افتح المعالج مرة أخرى':'Open again'):(ar?'ابدأ معالج تركيب الإضافة':'Start the extension setup wizard')}</button>
     </div>
+    {status?.clients.some(client => client.outdated && (client.selected || client.connected)) && <p className="hint" role="status">{extensionReloadText(ar, browserName)}</p>}
     <details className="setup-disclosure extension-advanced">
       <summary>{ar?'إعدادات متقدمة':'Advanced'}</summary>
         {!!status?.clients.length&&<label>{ar?'البروفايل المستخدم للتقديم':'Profile used for Quick Apply'}<select className="select" value={status.selectedId??''} disabled={busy} onChange={e=>void act({action:'select',id:e.target.value})}><option value="" disabled>{ar?'اختر بروفايل':'Choose profile'}</option>{status.clients.map(p=><option key={p.id} value={p.id}>{p.label} · {p.connected?(ar?'متصل':'connected'):(ar?'غير متصل':'offline')} · {p.version}</option>)}</select></label>}

@@ -28,7 +28,7 @@ db.prepare('INSERT INTO quick_apply_tickets(ticket,project_id,expires_at) VALUES
 for(const name of ['rased-quick-apply-mostaql','rased-quick-apply-nafezly','unrelated-profile']){const path=join(profile,'Partitions',name);mkdirSync(path,{recursive:true});writeFileSync(join(path,'Cookies'),'fixture')}
 const child=startApp({exe:args.exe??electronPath(),app:args.app??(args.exe?undefined:'out/main/index.js'),profile,port,extraEnv})
 let checks=0
-let bridgeSocket
+const bridgeSockets=[]
 const check=(name,value)=>{assert.ok(value,name);checks++;console.log('PASS '+name)}
 try {
  const ws=await pageWs(port),ev=expression=>evaluate(ws,expression)
@@ -121,18 +121,23 @@ try {
    const socket=lstatSync(pipe)
    check('native connection uses a private Unix socket',socket.isSocket()&&(socket.mode&0o777)===0o600)
  }
- const messages=[];let buffer=Buffer.alloc(0)
- bridgeSocket=createConnection(pipe)
- bridgeSocket.on('data',chunk=>{buffer=Buffer.concat([buffer,chunk]);while(buffer.length>=4&&buffer.length>=buffer.readUInt32LE(0)+4){const n=buffer.readUInt32LE(0);messages.push(JSON.parse(buffer.subarray(4,4+n)));buffer=buffer.subarray(4+n)}})
- const send=value=>{const b=Buffer.from(JSON.stringify(value)),h=Buffer.alloc(4);h.writeUInt32LE(b.length);bridgeSocket.write(Buffer.concat([h,b]))}
- await new Promise((resolve,reject)=>{bridgeSocket.on('error',reject);bridgeSocket.once('connect',resolve)})
- const bridgeHello=createHello()
- send(bridgeHello)
- const challenge=await eventually(()=>messages.find(m=>m.type==='bridge-challenge'))
- const proof=createProof(token,bridgeHello.nonce,challenge)
- assert.ok(proof,'Broker challenge must authenticate')
- send(proof)
- await eventually(()=>messages.some(m=>m.type==='bridge-ready'))
+ const connectBridge=async()=>{
+   const messages=[];let buffer=Buffer.alloc(0)
+   const socket=createConnection(pipe)
+   bridgeSockets.push(socket)
+   socket.on('data',chunk=>{buffer=Buffer.concat([buffer,chunk]);while(buffer.length>=4&&buffer.length>=buffer.readUInt32LE(0)+4){const n=buffer.readUInt32LE(0);messages.push(JSON.parse(buffer.subarray(4,4+n)));buffer=buffer.subarray(4+n)}})
+   const send=value=>{const b=Buffer.from(JSON.stringify(value)),h=Buffer.alloc(4);h.writeUInt32LE(b.length);socket.write(Buffer.concat([h,b]))}
+   await new Promise((resolve,reject)=>{socket.on('error',reject);socket.once('connect',resolve)})
+   const bridgeHello=createHello()
+   send(bridgeHello)
+   const challenge=await eventually(()=>messages.find(m=>m.type==='bridge-challenge'))
+   const proof=createProof(token,bridgeHello.nonce,challenge)
+   assert.ok(proof,'Broker challenge must authenticate')
+   send(proof)
+   await eventually(()=>messages.some(m=>m.type==='bridge-ready'))
+   return {send,messages}
+ }
+ const {send,messages}=await connectBridge()
  await ev("location.hash='#/project/1'")
  await eventually(()=>ev("!!document.querySelector('.detail-rail textarea.textarea')&&document.querySelector('.quick-template-action')?.textContent==='Set up Quick Apply'"))
  const cleanNote=await ev("document.querySelector('.detail-rail textarea.textarea').value")
@@ -150,7 +155,7 @@ try {
  check('unseen extension allows Next with a hint',await ev("!document.querySelector('.extension-wizard-check')&&!document.querySelector('.extension-wizard .actions button:last-child').disabled"))
  await wizardButton('Next')
  await eventually(()=>ev("document.querySelector('.extension-wizard').textContent.includes('the extension loaded without errors')"))
- send({type:'hello',clientId:'a'.repeat(32),token:null,version:status.extensionVersion,protocol:1});await eventually(()=>messages.some(m=>m.type==='unpaired'));send({type:'pair-request'})
+ send({type:'hello',clientId:'a'.repeat(32),token:null,version:status.extensionVersion,protocol:1,browser:'chrome'});await eventually(()=>messages.some(m=>m.type==='unpaired'));send({type:'pair-request'})
  const pending=await eventually(()=>ev('window.rased.getExtensionStatus()'),v=>v.pairing.length===1)
  const pair=pending.pairing[0]
  await eventually(()=>ev(`document.querySelector('.extension-wizard-code')?.textContent===${JSON.stringify(pair.code)}`))
@@ -363,16 +368,27 @@ try {
  const excludedBefore=prepares().length
  const excluded=await ev("Promise.all([window.rased.quickApplyAssistant(3),window.rased.quickApplyProject(3,'draft'),window.rased.quickApplyAssistant(4),window.rased.quickApplyProject(4,'draft')])")
  check('KAF and Khamsat reject Assistant and draft preparation with no broker message',excluded.every(r=>r.error==='unsupported-source')&&prepares().length===excludedBefore)
- for(const [browser,phase] of [['edge','ready'],['brave','needs-input']]){
+ let lastPair=pair
+ for(const [browser,phase,id] of [['edge','ready','b'.repeat(32)],['brave','needs-input','c'.repeat(32)]]){
    await ev(`(()=>{const select=document.querySelector('.settings-content select');select.value='${browser}';select.dispatchEvent(new Event('change',{bubbles:true}))})()`)
    await eventually(()=>ev('window.rased.getSettings()'),v=>v.extensionBrowser===browser)
    const status=await ev('window.rased.getExtensionStatus()')
-   check('Quick Apply settings save '+browser+' and show its registration',status.browser===browser&&status.registered)
+   check('Quick Apply settings save '+browser+' and show it needs pairing',status.browser===browser&&status.registered&&status.selectedId===null)
    const count=prepares().length
-   await ev('window.rased.quickApplyProject(2)')
-   await eventually(()=>prepares().length>count)
-   const {requestId}=prepares().at(-1)
-   send({type:'result',requestId,phase})
+   check('Unpaired '+browser+' returns not-ready',(await ev('window.rased.quickApplyProject(2)')).error==='not-ready')
+   const peer=await connectBridge()
+   peer.send({type:'hello',clientId:id,token:null,version:status.extensionVersion,protocol:1,browser})
+   await eventually(()=>peer.messages.some(m=>m.type==='unpaired'))
+   peer.send({type:'pair-request'})
+   const pending=await eventually(()=>ev('window.rased.getExtensionStatus()'),v=>v.pairing.length===1)
+   lastPair=pending.pairing[0]
+   const approval={action:'approve',id:lastPair.id,code:lastPair.code,label:browser}
+   check('Paired the '+browser+' profile',(await ev(`window.rased.extensionAction(${JSON.stringify(approval)})`)).ok)
+   await ev('(async()=>window.rased.updateSettings({quickApply:{...(await window.rased.getSettings()).quickApply,enabled:true}}))()')
+   check('Quick Apply starts in '+browser,(await ev('window.rased.quickApplyProject(2)')).ok)
+   const {requestId}=await eventually(()=>peer.messages.find(m=>m.type==='prepare'))
+   check('Chrome receives no '+browser+' job',prepares().length===count)
+   peer.send({type:'result',requestId,phase})
    await eventually(()=>ev('window.rased.getExtensionStatus()'),v=>v.lastJob?.requestId===requestId&&v.lastJob.phase===phase)
  }
  writeFileSync(join(profile,'telemetry-fixture.json'),'{"flush":true}')
@@ -384,11 +400,11 @@ try {
  check('browser jobs record only Edge/Brave feature and outcome once each',
    browserEvents.reduce((sum,e)=>sum+e.count,0)===2&&
    browserEvents.every(e=>Object.keys(e.properties).length===2&&e.properties.outcome===(e.properties.feature==='quick_apply_edge'?'success':'failed')))
- await ev(`window.rased.extensionAction(${JSON.stringify({action:'revoke',id:pair.id})})`)
+ await ev(`window.rased.extensionAction(${JSON.stringify({action:'revoke',id:lastPair.id})})`)
  check('unpair disables Quick Apply without deleting template',!(await ev('window.rased.getSettings()')).quickApply.enabled)
  console.log(JSON.stringify({checks,profile}))
 }finally{
- bridgeSocket?.destroy()
+ for(const socket of bridgeSockets)socket.destroy()
  try{await stopApp(child)}finally{
    db.close()
    for(const browser of ['chrome','edge','brave'])rmSync(join(nativeHostsDir,browser,'com.rased.quick_apply_integration.json'),{force:true})

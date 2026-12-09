@@ -10,7 +10,7 @@ import {applyMigrations} from '../src/storage/migrations.js'
 import {ExtensionBroker} from '../src/main/extension/broker.js'
 import {createHello,createProof} from '../src/main/extension/bridgeAuth.js'
 import {FrameReader,encodeFrame} from '../src/main/extension/framing.js'
-import {defaultSettings} from '../src/shared/types.js'
+import {defaultSettings as appDefaults,type AppSettings} from '../src/shared/types.js'
 import {EXTENSION_VERSION,PROTOCOL_VERSION,MAX_FRAME} from '../src/shared/extension/protocol.js'
 import {saveProposalDraft} from '../src/storage/proposalDrafts.js'
 import {QUICK_TEXT_MAX} from '../src/shared/quickApply.js'
@@ -20,7 +20,10 @@ import {clearQuickConsent} from '../src/storage/quickConsent.js'
 import {getSettingRaw,setSettingRaw} from '../src/storage/repositories.js'
 import {saveProfileSet} from '../src/main/proposals.js'
 import {emptyProposalProfile} from '../src/shared/proposals.js'
+import {quickApplyTelemetryError} from '../src/shared/telemetry.js'
+import type {ExtensionBrowser} from '../src/shared/extension/browsers.js'
 const roots:string[]=[],dbs:Db[]=[],brokers:ExtensionBroker[]=[],assistants:QuickAssistant[]=[],testSockets:Socket[]=[]
+const defaultSettings=():AppSettings=>({...appDefaults(),extensionBrowser:'chrome'})
 const tempRoot=(prefix:string)=>{const root=mkdtempSync(join(process.platform==='win32'?tmpdir():'/tmp',prefix));roots.push(root);return root}
 const tempDb=(root:string)=>{const db=openDatabase(join(root,'db'));dbs.push(db);return db}
 beforeEach(()=>{if(process.platform==='linux')vi.stubEnv('XDG_RUNTIME_DIR','')})
@@ -47,11 +50,11 @@ const authenticate=async(peer:Awaited<ReturnType<typeof openPeer>>,token:string)
   peer.send(await challengePeer(peer,token))
   await wait(()=>peer.messages.some(m=>m.type==='bridge-ready'))
 }
-const connect=async(broker:ExtensionBroker,token:string,id:string,sockets:Socket[])=>{
+const connect=async(broker:ExtensionBroker,token:string,id:string,sockets:Socket[],browser?:ExtensionBrowser)=>{
   const peer=await openPeer(broker),{socket,messages}=peer
   sockets.push(socket)
   await authenticate(peer,token)
-  socket.write(encodeFrame({type:'hello',clientId:id,token:null,version:EXTENSION_VERSION,protocol:PROTOCOL_VERSION}));await wait(()=>messages.some(m=>m.type==='unpaired'))
+  socket.write(encodeFrame({type:'hello',clientId:id,token:null,version:EXTENSION_VERSION,protocol:PROTOCOL_VERSION,browser}));await wait(()=>messages.some(m=>m.type==='unpaired'))
   socket.write(encodeFrame({type:'pair-request'}));await wait(()=>broker.status().pairing.some(p=>p.id===id))
   const code=broker.status().pairing.find(p=>p.id===id)!.code;expect(broker.approve(id,code,id.slice(0,3))).toBe(true);return {socket,messages}
 }
@@ -74,7 +77,7 @@ it('remembers authenticated extension hello messages and updates the paired vers
   const incompatible=await peer()
   await authenticate(incompatible,broker.setup.token)
   expect(broker.status().extensionSeen).toBe(false)
-  incompatible.send({...hello,version:previousVersion})
+  incompatible.send({...hello,protocol:PROTOCOL_VERSION+1})
   await wait(()=>incompatible.socket.destroyed)
   expect(broker.status().extensionSeen).toBe(false)
 
@@ -84,7 +87,7 @@ it('remembers authenticated extension hello messages and updates the paired vers
   unpaired.send(hello)
   await wait(()=>unpaired.messages.some(m=>m.type==='unpaired'))
   expect(changed).toHaveBeenCalled()
-  expect(broker.status()).toMatchObject({extensionSeen:true,pairing:[],clients:[{connected:false,version:previousVersion}]})
+  expect(broker.status()).toMatchObject({extensionSeen:true,pairing:[],selectedId:id,clients:[{browser:'chrome',connected:false,version:previousVersion,outdated:true}]})
   changed.mockClear()
   unpaired.socket.destroy()
   await wait(()=>changed.mock.calls.length>0)
@@ -94,8 +97,78 @@ it('remembers authenticated extension hello messages and updates the paired vers
   await authenticate(reloaded,broker.setup.token)
   reloaded.send({...hello,token:pairToken})
   await wait(()=>reloaded.messages.some(m=>m.type==='connected'))
-  expect(broker.status().clients[0]).toMatchObject({connected:true,version:EXTENSION_VERSION})
+  expect(broker.status().clients[0]).toMatchObject({connected:true,version:EXTENSION_VERSION,outdated:false})
   expect(JSON.parse(getSettingRaw(db,'extension-pairing')!).clients[0].version).toBe(EXTENSION_VERSION)
+})
+it('keeps the selected pairing and delivery isolated by browser',async()=>{
+  const root=tempRoot('rased-broker-browser-'),db=tempDb(root),settings=defaultSettings()
+  settings.extensionBrowser='chrome'
+  settings.quickApply={enabled:true,template:'Fixture draft',budgetPositionPercent:50,extraDays:1}
+  const launch=vi.fn(async()=>undefined)
+  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,launch,'com.rased.quick_apply_unit')
+  brokers.push(broker)
+  await broker.start();broker.setup.installed=true;for(const state of Object.values(broker.setup.registration))state.registered=true
+  const chromeId='a'.repeat(32),edgeId='b'.repeat(32)
+  const chrome=await connect(broker,broker.setup.token,chromeId,[],'chrome')
+  db.exec("INSERT INTO projects(id,source,external_id,url,title,first_seen_at,last_seen_at,discovery_kind,created_at,updated_at) VALUES(1,'mostaql','1','https://mostaql.com/project/1','Fixture','now','now','initial','now','now')")
+  const chromeTicket=new URL(broker.ticket(1)!).searchParams.get('ticket')!
+
+  settings.extensionBrowser='edge'
+  expect(broker.status()).toMatchObject({browser:'edge',selectedId:null,clients:[],extensionSeen:false})
+  expect(broker.select(chromeId)).toBe(false)
+  expect(await broker.quick(1)).toEqual({ok:false,error:'not-ready'})
+  expect(await broker.activate(chromeTicket)).toEqual({ok:false,error:'not-ready'})
+  expect(launch).not.toHaveBeenCalled()
+
+  const edge=await connect(broker,broker.setup.token,edgeId,[],'edge')
+  expect(broker.status()).toMatchObject({browser:'edge',selectedId:edgeId,clients:[{id:edgeId,browser:'edge',selected:true}]})
+  expect(await broker.quick(1)).toEqual({ok:true})
+  await wait(()=>edge.messages.some(m=>m.type==='prepare'))
+  expect(chrome.messages.some(m=>m.type==='prepare')).toBe(false)
+  expect(broker.status().lastJob).toMatchObject({browser:'edge',delivered:true,phase:'opening'})
+  broker.cancel()
+  settings.extensionBrowser='chrome'
+  expect(broker.status()).toMatchObject({browser:'chrome',selectedId:chromeId})
+  // Automatic follows the browser the extension last connected from, not the first installed one.
+  settings.extensionBrowser='auto'
+  expect(broker.status()).toMatchObject({browser:'edge',selectedId:edgeId})
+})
+it('lets a legacy paired extension fill fixed and Nafezly projects and blocks a recurring job before sending',async()=>{
+  const root=tempRoot('rased-broker-outdated-'),db=tempDb(root),settings=defaultSettings()
+  settings.extensionBrowser='chrome'
+  settings.quickApply={enabled:true,template:'Fixture draft',budgetPositionPercent:50,extraDays:1}
+  const id='a'.repeat(32),pairToken='b'.repeat(64),version='0.1.0'
+  const hash=createHash('sha256').update(pairToken).digest('hex')
+  setSettingRaw(db,'extension-pairing',JSON.stringify({clients:[{id,label:'Legacy',hash,version:EXTENSION_VERSION}],selected:id}))
+  const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit')
+  brokers.push(broker)
+  await broker.start();broker.setup.installed=true;broker.setup.registration.chrome.registered=true
+  const insert=db.prepare(`INSERT INTO projects(id,source,external_id,url,title,project_type,first_seen_at,last_seen_at,discovery_kind,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,'now','now','initial','now','now')`)
+  insert.run(1,'mostaql','1','https://mostaql.com/project/1','Fixed','fixed')
+  insert.run(2,'mostaql','2','https://mostaql.com/project/2','Recurring','recurring')
+  insert.run(3,'nafezly','3','https://nafezly.com/project/3','Nafezly',null)
+
+  // The last known version was current, so the broker waits for this profile.
+  expect(await broker.quick(2)).toEqual({ok:true})
+  expect(broker.status().lastJob?.phase).toBe('waiting-client')
+  const peer=await openPeer(broker)
+  await authenticate(peer,broker.setup.token)
+  peer.send({type:'hello',clientId:id,token:pairToken,version,protocol:PROTOCOL_VERSION,browser:'unknown'})
+  await wait(()=>peer.messages.some(m=>m.type==='connected'))
+  expect(broker.status()).toMatchObject({selectedId:id,clients:[{id,browser:'chrome',version,outdated:true,connected:true}]})
+  expect(broker.status().lastJob).toMatchObject({phase:'failed',error:'extension-outdated',delivered:false})
+  expect(await broker.quick(2)).toEqual({ok:false,error:'extension-outdated'})
+  const ticket=new URL(broker.ticket(2)!).searchParams.get('ticket')!
+  expect(await broker.activate(ticket)).toEqual({ok:false,error:'extension-outdated'})
+  expect(quickApplyTelemetryError('failed','extension-outdated')).toBe('other')
+  expect(peer.messages.map(m=>m.type)).toEqual(['bridge-challenge','bridge-ready','connected'])
+  for (const [id,source,count] of [[1,'mostaql',1],[3,'nafezly',2]] as const) {
+    expect(await broker.quick(id)).toEqual({ok:true})
+    await wait(()=>peer.messages.filter(m=>m.type==='prepare').length===count)
+    expect(peer.messages.filter(m=>m.type==='prepare').at(-1)?.source).toBe(source)
+    broker.cancel()
+  }
 })
 it('disconnects a client sending the legacy transport token frame',async()=>{
   const root=tempRoot('rased-broker-legacy-'),db=tempDb(root)

@@ -31,7 +31,7 @@ export function parseQuickTicket(raw: string): string | null {
 }
 
 export type QuickTextSource = 'draft' | 'template'
-export type QuickApplyError = 'blocked' | 'not-ready' | 'disabled' | 'busy' | 'unsupported-source' | 'invalid-project' | 'text-missing' | 'text-changed' | 'text-empty' | 'draft-empty' | 'text-too-long' | 'message-too-large' | 'browser-unavailable' | 'chrome-unavailable'
+export type QuickApplyError = 'blocked' | 'not-ready' | 'extension-outdated' | 'disabled' | 'busy' | 'unsupported-source' | 'invalid-project' | 'text-missing' | 'text-changed' | 'text-empty' | 'draft-empty' | 'text-too-long' | 'message-too-large' | 'browser-unavailable' | 'chrome-unavailable'
 export type QuickApplyResult = { ok: true } | { ok: false; error: QuickApplyError }
 export type QuickAssistantResult = { ok: true } | { ok: false; error: QuickApplyError | 'consent-required' | 'no-key' | 'generation-failed' | import('./ai.js').AiError }
 export const QUICK_TEXT_MAX = 10000

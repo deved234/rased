@@ -44,14 +44,42 @@ export class ExtensionSetup {
   }
   private configBody():string {return JSON.stringify({pipe:this.pipe,token:this.token})}
   private async writeConfig():Promise<void> {await this.writeAtomic(join(this.hostFolder,'host-config.json'),this.configBody(),0o600)}
+  private async checkDirectory(path:string):Promise<boolean> {
+    try {
+      if (!(await fs.lstat(path)).isDirectory()) throw Error('unsafe-setup-path')
+      return true
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      return false
+    }
+  }
+  private async refreshExtensionFiles():Promise<void> {
+    const exists=await this.checkDirectory(this.folder)
+    const source=join(this.assets,'chrome-extension')
+    const metadata=join(this.folder,'metadata.json')
+    const current=(await fs.lstat(metadata).catch(()=>null))?.isFile() ? await fs.readFile(metadata,'utf8') : null
+    const incoming=await fs.readFile(join(source,'metadata.json'),'utf8')
+    if(current===incoming && (await fs.lstat(join(this.folder,'background.js')).catch(()=>null))?.isFile())return
+    const staging=join(this.root,'extension-staging'),backup=join(this.root,'extension-backup')
+    await this.checkDirectory(staging)
+    await this.checkDirectory(backup)
+    await fs.rm(staging,{recursive:true,force:true})
+    await fs.cp(source,staging,{recursive:true})
+    if(exists){
+      await fs.rm(backup,{recursive:true,force:true})
+      await fs.rename(this.folder,backup)
+    }
+    try{await fs.rename(staging,this.folder)}catch(error){await fs.rename(backup,this.folder).catch(()=>undefined);throw error}
+  }
   // After an app update, browsers keep launching the helper copied by an older
   // version. Replace it with the bundled one so the bridge handshake matches.
   // The old helper may have sent the transport token in the clear, so a new
   // token is issued first; the old helper keeps the old, now useless, config.
   async refreshHost():Promise<'not-registered'|'current'|'repaired'|'updated'> {
     if(!EXTENSION_BROWSERS.some(browser => this.registration[browser].registered))return 'not-registered'
-    const bridge=join(this.root,'bridge')
-    if((await fs.lstat(bridge)).isSymbolicLink())throw Error('unsafe-setup-path')
+    await this.checkDirectory(this.root)
+    await this.checkDirectory(this.hostFolder)
+    if(this.installed)await this.refreshExtensionFiles()
     const metadata=JSON.parse(await fs.readFile(join(this.assets,'chrome-bridge','metadata.json'),'utf8')) as {sha256:string}
     const exe=await fs.readFile(join(this.assets,'chrome-bridge',hostBinaryName(this.platform)))
     if(createHash('sha256').update(exe).digest('hex')!==metadata.sha256)throw Error('host-integrity-failed')
@@ -75,10 +103,8 @@ export class ExtensionSetup {
     this.error=undefined
     try {
       protectExtensionDirectory(this.root)
-      for(const name of ['extension','bridge']) {
-        const dir=join(this.root,name)
-        try{if((await fs.lstat(dir)).isSymbolicLink())throw Error('unsafe-setup-path')}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e}
-      }
+      await this.checkDirectory(this.folder)
+      await this.checkDirectory(this.hostFolder)
       const binName=hostBinaryName(this.platform)
       const metadata=JSON.parse(await fs.readFile(join(this.assets,'chrome-bridge','metadata.json'),'utf8')) as {sha256:string}
       const exe=await fs.readFile(join(this.assets,'chrome-bridge',binName))
@@ -91,16 +117,7 @@ export class ExtensionSetup {
       if(this.platform!=='win32')await fs.chmod(target,0o755)
       for(const name of ['NODE-LICENSE.txt','POSTJECT-LICENSE.txt'])await fs.copyFile(join(this.assets,'chrome-bridge',name),join(this.hostFolder,name))
       await this.writeConfig()
-      const current=await fs.readFile(join(this.folder,'metadata.json'),'utf8').catch(()=>null)
-      const incoming=await fs.readFile(join(this.assets,'chrome-extension','metadata.json'),'utf8')
-      if(current!==incoming || !(await fs.stat(join(this.folder,'background.js')).catch(()=>null))) {
-        const staging=join(this.root,'extension-staging'),backup=join(this.root,'extension-backup')
-        for(const path of [staging,backup]) {try{if((await fs.lstat(path)).isSymbolicLink())throw Error('unsafe-setup-path')}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e}}
-        await fs.rm(staging,{recursive:true,force:true});await fs.cp(join(this.assets,'chrome-extension'),staging,{recursive:true})
-        await fs.rm(backup,{recursive:true,force:true})
-        if(await fs.stat(this.folder).catch(()=>null))await fs.rename(this.folder,backup)
-        try{await fs.rename(staging,this.folder)}catch(e){await fs.rename(backup,this.folder).catch(()=>undefined);throw e}
-      }
+      await this.refreshExtensionFiles()
       const manifestBody=JSON.stringify({name:this.hostName,description:'RASED local quick apply bridge',path:resolve(target),type:'stdio',allowed_origins:[`chrome-extension://${EXTENSION_ID}/`]})
       if(this.usesRegistry)await this.writeAtomic(this.manifestFile(selected)!,manifestBody,0o644)
       this.installed=true

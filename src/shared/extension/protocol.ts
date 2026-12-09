@@ -21,9 +21,9 @@ export interface PrepareJob { type:'prepare'; requestId:string; source:QuickSour
 export function validPrepare(v: unknown): v is PrepareJob {
   return record(v) && v.type === 'prepare' && nonce(v.requestId) && projectDestination(v.url,v.source,v.externalId) && typeof v.title === 'string' && v.title.length <= 500 && (v.language === 'ar' || v.language === 'en') && validQuickApply(v.settings) && !!v.settings.template.trim() && typeof v.expiresAt === 'number' && Number.isSafeInteger(v.expiresAt)
 }
-export interface ExtensionClient { id:string; label:string; version:string; connected:boolean; selected:boolean }
+export interface ExtensionClient { id:string; label:string; version:string; browser:ExtensionBrowser; outdated:boolean; connected:boolean; selected:boolean }
 export interface PairRequest { id:string; code:string; expiresAt:number }
-export interface JobStatus { requestId:string; projectId:number; phase:JobPhase; error?:string; price?:number; days?:number; text?:QuickTextSource; browser:ExtensionBrowser }
+export interface JobStatus { requestId:string; projectId:number; phase:JobPhase; error?:string; price?:number; days?:number; text?:QuickTextSource; browser:ExtensionBrowser; delivered:boolean }
 export interface ExtensionStatus { assistant?: { operationId:string; projectId:number; phase:'writing'|'opening' } | null; browser:ExtensionBrowser; browserChoice:ExtensionBrowserChoice; installedBrowsers:ExtensionBrowser[]; installed:boolean; registered:boolean; extensionSeen:boolean; folder:string; extensionVersion:string; clients:ExtensionClient[]; pairing:PairRequest[]; selectedId:string|null; lastJob:JobStatus|null; protocolReady:boolean; error?:string }
 export function parseExtensionTicket(raw: string): string | null {
   if (raw.length > 200) return null

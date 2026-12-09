@@ -36,6 +36,7 @@ const quickErrorMessages: Record<string, Bilingual> = {
   'generation-failed': ['تعذر توليد العرض. حاول من صفحة المساعد.', 'Could not generate a proposal. Try from the Assistant page.'],
   blocked: ['اقبل تحليلات الاستخدام من شاشة بدء راصد (أو استخدم نافذة راصد الرئيسية) ثم أعد المحاولة', 'Accept usage analytics on the RASED start screen (or use the main RASED window), then retry'],
   'not-ready': ['أكمل تجهيز إضافة {browser} وربطها من إعدادات التقديم السريع ثم أعد المحاولة', 'Finish setting up and pairing the {browser} extension in Quick Apply settings, then retry'],
+  'extension-outdated': ['أعد تحميل إضافة راصد في {browser}، ثم حاول مرة أخرى', 'Reload the RASED extension in {browser}, then try again'],
   disabled: ['فعّل التقديم السريع من الإعدادات ثم أعد المحاولة', 'Enable Quick Apply in Settings, then retry'],
   busy: ['هناك تجهيز آخر قيد التنفيذ — انتظر انتهاءه أو ألغه من الإعدادات ثم أعد المحاولة', 'A preparation is already running — wait for it or cancel it in Settings, then retry'],
   'unsupported-source': ['هذا المصدر غير مدعوم للتقديم السريع — مستقل ونفذلي فقط', 'Quick Apply supports Mostaql and Nafezly only'],
@@ -60,6 +61,9 @@ const quickErrorMessages: Record<string, Bilingual> = {
   'app-restarted': ['أُعيد تشغيل راصد وتوقفت التجهيزات قيد التنفيذ — أعد المحاولة', 'RASED restarted and the running preparations stopped — retry']
 }
 const quickErrorGeneral: Bilingual = ['تعذر تجهيز العرض — أعد المحاولة', 'Preparation failed — retry']
+export function extensionReloadText(ar: boolean, browser: string): string {
+  return ar ? `أعد تحميل إضافة راصد في ${browser} للحصول على أحدث تقديم سريع.` : `Reload the RASED extension in ${browser} to get the latest Quick Apply.`
+}
 export function quickErrorText(error: string | undefined, ar: boolean, browser: ExtensionBrowser = 'chrome'): string {
   if (error === 'chrome-unavailable') error = 'browser-unavailable'
   if (error && (AI_ERROR_CODES as readonly string[]).includes(error) && !quickErrorMessages[error]) return aiErrorText(error, ar)

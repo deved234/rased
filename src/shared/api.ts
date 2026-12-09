@@ -212,7 +212,7 @@ export interface RasedApi {
   onDetailsChanged(cb: (e: DetailsChangedEvent) => void): () => void
   onNavigate(cb: (e: NavigateEvent) => void): () => void
   onPlayBeep(cb: () => void): () => void
-  onOpenSettings(cb: (section?: 'ai') => void): () => void
+  onOpenSettings(cb: (section?: 'ai' | 'quick') => void): () => void
 }
 
 export type { NotifyEvent }

@@ -14,7 +14,8 @@ const windows=process.platform==='win32',settings=defaultSettings()
 // A short Unix path keeps the socket under the fixture root.
 const root=mkdtempSync(join(windows?tmpdir():'/tmp','rased-extension-test ')),assets=join(root,'assets'),hostName='com.rased.quick_apply_test'
 const chromeProfile=join(root,'chrome'),nativeHostsDir=join(root,'native-hosts')
-settings.extensionBrowser='chrome'
+// The browser under test: Chromium by default, or the one RASED_TEST_CHROME points at (e.g. msedge.exe).
+settings.extensionBrowser=/msedge/i.test(process.env.RASED_TEST_CHROME??'')?'edge':/brave/i.test(process.env.RASED_TEST_CHROME??'')?'brave':'chrome'
 let db,broker,browser
 settings.quickApply={enabled:true,template:'Fixture proposal — never submit',budgetPositionPercent:50,extraDays:1}
 let events=0,checks=0,posts=0

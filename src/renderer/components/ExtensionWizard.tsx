@@ -5,7 +5,7 @@ import type { PairRequest } from '@shared/extension/protocol.js'
 import { quickApplySupported } from '@shared/quickApply.js'
 import { rased } from '../api.js'
 import type { Lang } from '../i18n.js'
-import { activePhase, useExtensionStatus, useQuickEnabled } from './extensionStatus.js'
+import { activePhase, extensionReloadText, useExtensionStatus, useQuickEnabled } from './extensionStatus.js'
 import { ExtensionBrowserPicker } from './ExtensionBrowserPicker.js'
 import { useDialogFocus } from './ui.js'
 
@@ -50,7 +50,7 @@ function WizardDialog({ lang, opener, onClose }: { lang: Lang; opener: HTMLEleme
   const choice = browserChoice ?? status?.browserChoice ?? 'auto'
   const browser = BROWSER_NAMES[status?.browser ?? 'chrome']
   const t = (arabic: string, english: string): string => ar ? arabic : english
-  const needsReload = !!status?.clients.some(client => client.version !== status.extensionVersion)
+  const needsReload = !!status?.clients.some(client => client.outdated && (client.selected || client.connected))
   const prepared = !!status?.installed && !!status.registered
   const loaded = !!status?.extensionSeen || !!status?.clients.length
   const paired = !!status?.selectedId
@@ -146,7 +146,7 @@ function WizardDialog({ lang, opener, onClose }: { lang: Lang; opener: HTMLEleme
   ]
   const stepNumber = step === -1 ? 1 : (step ?? 0) + 1
   const done = step === 0 ? !needsReload : step === 1 ? prepared : step === 3 ? loaded : step === 4 && paired
-  const canAdvance = step === 0 ? !needsReload : step === 1 ? prepared : step === 4 ? paired && !matching : true
+  const canAdvance = step === 1 ? prepared : step === 4 ? paired && !matching : true
 
   return <dialog ref={dialog} className="dialog extension-wizard" role="dialog" aria-modal="true" aria-labelledby="extension-wizard-title"
     lang={lang} dir={ar ? 'rtl' : 'ltr'} onCancel={event => { event.preventDefault(); onClose() }}
@@ -171,6 +171,7 @@ function WizardDialog({ lang, opener, onClose }: { lang: Lang; opener: HTMLEleme
       <ExtensionBrowserPicker ar={ar} status={status} value={choice} disabled={busy || jobActive} onChange={setBrowserChoice} />
     </>}
     {step === 0 && <>
+      {needsReload && <p role="status">{extensionReloadText(ar, browser)}</p>}
       <p>{t(`اضغط «إعادة تحميل» في بطاقة راصد بصفحة إضافات ${browser}.`, `Press Reload on the RASED card on ${browser}’s extensions page.`)}</p>
       <div className="extension-wizard-buttons">{openExtensions}{copyAddress}</div>
     </>}
