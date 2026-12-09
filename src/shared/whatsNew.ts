@@ -30,6 +30,15 @@ export function selectLatestWhatsNew(currentVersion: string, entries: readonly W
 
 // Newest release first; the owner confirms version and date before publishing.
 export const WHATS_NEW: readonly WhatsNewEntry[] = [{
+  version: '0.16.0',
+  date: '2026-12-10',
+  highlights: [
+    { icon: 'info', title: { ar: 'مشروع لمرة واحدة أو عقد متجدد', en: 'One-time project or recurring contract' }, body: { ar: 'يبيّن راصد نوع مشروع مستقل: مبلغ ثابت أو عقد يتجدد كل أسبوع أو شهر أو 3 أشهر، مع سعر الفترة. صفِّ المشاريع والتنبيهات حسب النوع.', en: 'RASED shows each Mostaql project’s type: a fixed amount, or a contract that renews every week, month or 3 months, with the price per period. Filter projects and alerts by type.' } },
+    { icon: 'edit', title: { ar: 'عروض للعقود المتجددة', en: 'Proposals for recurring contracts' }, body: { ar: 'يكتب مساعد العروض ما ستنجزه في كل فترة، ويضع التقديم السريع سعر فترة واحدة. راجع العرض وقدّمه بنفسك.', en: 'The Proposal Assistant describes what you will deliver each period, and Quick Apply enters the price for one period. Review it and submit it yourself.' } },
+    { icon: 'globe', title: { ar: 'التقديم السريع على Edge وBrave', en: 'Quick Apply in Edge and Brave' }, body: { ar: 'اختر متصفحك من الإعدادات ← التقديم السريع. إذا طلب منك راصد إعادة تحميل الإضافة بعد التحديث، فافعل ذلك مرة واحدة.', en: 'Choose your browser in Settings → Quick Apply. If RASED asks you to reload the extension after the update, do it once.' } },
+    { icon: 'external', title: { ar: 'مساعد العروض يتبع إعدادات Proxy', en: 'The Proposal Assistant follows your proxy' }, body: { ar: 'يتبع مساعد العروض الآن إعدادات Proxy وVPN في Windows، مثل الرصد.', en: 'The Proposal Assistant now follows your Windows proxy and VPN settings, like monitoring does.' } }
+  ]
+}, {
   version: '0.15.0',
   date: '2026-12-04',
   highlights: [

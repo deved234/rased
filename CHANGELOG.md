@@ -1,11 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.16.0 — 2026-12-10
 
 - Mostaql projects now show whether they are a one-time project or a recurring contract (weekly, monthly or every 3 months). You can filter by type, the Proposal Assistant writes per-period proposals, and Quick Apply fills recurring proposals with the price for one period.
 - Quick Apply now also works in Microsoft Edge and Brave. Choose your browser in Quick Apply settings.
 - After updating, reload the RASED extension once when RASED asks, to get the newest Quick Apply.
 - The proposal assistant now follows the Windows proxy and VPN settings, like monitoring.
+- Updated Privacy and Terms dated 2026-12-10 to cover Edge and Brave. The analytics disclosure stays `2026-11-27-v6`. New counts show use of the project type filter and Quick Apply results in Edge and Brave, without recording content.
+- 0.15.0 cannot open a database upgraded by 0.16.0.
 
 ## 0.15.0 — 2026-12-04
 

@@ -218,5 +218,5 @@
     "test:watch": "node scripts/project-watch-e2e.mjs",
     "test:network": "node scripts/network-e2e.mjs"
   },
-  "version": "0.15.0"
+  "version": "0.16.0"
 }
