@@ -8,6 +8,8 @@ import { openDatabase, type Db } from '../src/storage/db.js'
 import { factsNeedFetch, markFacts, projectFacts, saveFetchedFacts } from '../src/storage/projectFacts.js'
 import { getProjectById, upsertProjectsBatch, upsertProjectDetails, getProjectDetailsRow } from '../src/storage/repositories.js'
 import { ProjectFactsFetcher } from '../src/main/projectFactsFetcher.js'
+import { queryProjectIds } from '../src/storage/projectQuery.js'
+import { defaultFilterDefinition } from '../src/shared/types.js'
 import { DetailsFetcher } from '../src/main/details.js'
 
 const mostaql = readFileSync('tests/fixtures/mostaql-facts.html', 'utf8')
@@ -26,8 +28,23 @@ describe('Authoritative project-card fields', () => {
   it('reads Mostaql budget and duration while ignoring competing values outside the card', () => {
     expect(parseProjectFacts(mostaql, 'mostaql')).toMatchObject({ budgetMin: 25, budgetMax: 50, durationDays: 5, currency: 'USD' })
   })
+  it.each([
+    ['recurring-week', 'recurring', 'week', 'أسبوع', 100, null],
+    ['recurring-month', 'recurring', 'month', 'شهر', 500, null],
+    ['recurring-quarter', 'recurring', 'quarter', '3 أشهر', 500, null],
+    ['fixed-2026-12', 'fixed', null, null, 50, 1]
+  ])('reads the contract terms from the %s card', (fixture, projectType, renewEvery, renewRaw, budgetMin, durationDays) => {
+    const card = readFileSync(`tests/fixtures/mostaql-${fixture}.html`, 'utf8')
+    expect(parseProjectFacts(card, 'mostaql')).toMatchObject({ projectType, renewEvery, renewRaw, budgetMin, budgetMax: budgetMin, durationDays })
+  })
+  it('preserves missing type and unrecognized renewal text', () => {
+    const card = readFileSync('tests/fixtures/mostaql-recurring-quarter.html', 'utf8')
+    expect(parseProjectFacts(mostaql, 'mostaql')).toMatchObject({ projectType: null, renewEvery: null, renewRaw: null })
+    expect(parseProjectFacts(card.replace('3 أشهر', 'ثلاثة أشهر'), 'mostaql')?.renewEvery).toBe('quarter')
+    expect(parseProjectFacts(card.replace('3 أشهر', 'س'.repeat(120)), 'mostaql')).toMatchObject({ projectType: 'recurring', renewEvery: null, renewRaw: 'س'.repeat(100) })
+  })
   it('reads Nafezly public card fields, not JSON-LD hourly salary or descriptions', () => {
-    expect(parseProjectFacts(nafezly, 'nafezly')).toMatchObject({ budgetMin: 10, budgetMax: 25, durationDays: 1 })
+    expect(parseProjectFacts(nafezly, 'nafezly')).toMatchObject({ budgetMin: 10, budgetMax: 25, durationDays: 1, projectType: null, renewEvery: null, renewRaw: null })
     expect(parseProjectFacts('<script>{"baseSalary":9000}</script><p>الميزانية 9999 دولار</p>', 'nafezly')).toBeNull()
     const empty = nafezly.replace('<div class="col-6 col-md-5 font-1">10 - 25 $</div>', '<div class="col-6 col-md-5 font-1">—</div>')
     expect(parseProjectFacts(empty, 'nafezly')?.budgetMin).toBeNull()
@@ -80,6 +97,27 @@ describe('Facts cache and fetching', () => {
     const f = new DetailsFetcher(() => db, { fetchImpl: (async () => response(body + mostaql)) as typeof fetch })
     f.request(1, 'https://mostaql.com/go/123', true); await f.pump()
     expect(projectFacts(db, 1)).toMatchObject({ budgetMin: 25, durationDays: 5, status: 'ready' })
+  })
+  it('persists contract terms and combines the type filter with the SQL text query', () => {
+    const db = database('mostaql')
+    const card = readFileSync('tests/fixtures/mostaql-recurring-month.html', 'utf8')
+    const filter = defaultFilterDefinition()
+    filter.search = 'Synthetic'
+    filter.categoryFilter.projectType = 'recurring'
+    const ids = () => queryProjectIds(db, filter, { limit: 5, offset: 0 }).ids
+    expect(ids()).toEqual([])
+    saveFetchedFacts(db, 1, parseProjectFacts(card, 'mostaql')!)
+    expect(getProjectById(db, 1)).toMatchObject({ projectType: 'recurring', renewEvery: 'month', renewRaw: 'شهر', durationDays: null })
+    expect(db.prepare('SELECT project_type,renew_every,renew_raw FROM project_facts_cache WHERE project_id=1').get())
+      .toEqual({ project_type: 'recurring', renew_every: 'month', renew_raw: 'شهر' })
+    markFacts(db, 1, 'failed', 'timeout')
+    expect(projectFacts(db, 1)).toMatchObject({ status: 'failed', projectType: 'recurring', renewEvery: 'month' })
+    expect(ids()).toEqual([1])
+    filter.search = 'unmatched'
+    expect(ids()).toEqual([])
+    filter.search = 'Synthetic'
+    filter.categoryFilter.projectType = 'fixed'
+    expect(ids()).toEqual([])
   })
   it('uses a 24h success cache and a short automatic failure retry delay', () => {
     const db = database(), now = Date.parse('2026-10-15T00:00:00Z')

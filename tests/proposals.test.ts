@@ -6,6 +6,7 @@ import { closeDatabase, openDatabase, type Db } from '../src/storage/db.js'
 import { countPurgeable, getSourceState, purgeHistory, saveSourceState, upsertProjectsBatch, upsertProjectDetails, updateUserState } from '../src/storage/repositories.js'
 import { deleteProposalDraft, getProposalDraft, saveProposalDraft } from '../src/storage/proposalDrafts.js'
 import { buildProposalPrompt, generateProposalDraft, getProposalPreview, parseProposalDraft, saveProposalProfile, saveProfileSet } from '../src/main/proposals.js'
+import { saveFetchedFacts } from '../src/storage/projectFacts.js'
 import { LEGACY_PROFILE_ID } from '../src/shared/proposalProfiles.js'
 
 import { deleteAiKey, keyStatus, saveAiKey } from '../src/main/ai/keyStore.js'
@@ -34,6 +35,26 @@ describe('proposal assistant data boundaries', () => {
     expect(buildProposalPrompt(preview)).toContain('Full client brief')
     expect(buildProposalPrompt(preview)).toContain('untrusted client content')
     expect(getProposalPreview(db, id, 'different')?.fingerprint).not.toBe(preview.fingerprint)
+  })
+
+  it('describes recurring prices and deliverables per period without providing a delivery duration', () => {
+    const original = getProposalPreview(db, id, '')!
+    const facts = { budgetMin: 100, budgetMax: 100, budgetRaw: '$100', currency: 'USD', durationDays: 5, durationRaw: '5 days' }
+    saveFetchedFacts(db, id, { ...facts, projectType: 'recurring', renewEvery: 'month', renewRaw: 'شهر' })
+    const preview = getProposalPreview(db, id, '')!
+    expect(preview).toMatchObject({ projectType: 'recurring', renewEvery: 'month', budget: '$100' })
+    expect(preview.fingerprint).not.toBe(original.fingerprint)
+    const prompt = buildProposalPrompt(preview)
+    expect(prompt).toContain('for one renewal period')
+    expect(prompt).toContain('Describe what will be delivered in each period')
+    expect(prompt).toContain('"renewEvery":"month"')
+    expect(prompt).not.toContain('5 days')
+    expect(prompt).not.toContain('If timing or price is missing')
+    saveFetchedFacts(db, id, { ...facts, projectType: 'fixed', renewEvery: null, renewRaw: null })
+    const fixed = buildProposalPrompt(getProposalPreview(db, id, '')!)
+    expect(fixed).toContain('"projectType":"fixed"')
+    expect(fixed).toContain('If timing or price is missing')
+    expect(fixed).not.toContain('renewal period')
   })
 
   it('encrypts the key outside SQLite and makes a single bounded Gemini request', async () => {

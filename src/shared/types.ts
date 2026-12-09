@@ -4,6 +4,7 @@
 import { defaultQuickApply, validQuickApply, type QuickApplySettings } from './quickApply.js'
 import { sanitizeExtensionBrowser, type ExtensionBrowserChoice } from './extension/browsers.js'
 import { isReleaseVersion } from './whatsNew.js'
+import type { ProjectContract, ProjectType } from './projectFacts.js'
 import type { WatchState, WatchStopReason } from './projectWatch.js'
 export type { WatchState, WatchStopReason }
 export type DiscoveryKind = 'initial' | 'live' | 'recovered'
@@ -19,7 +20,7 @@ export type HealthState =
   | 'needs-review'
   | 'error'
 
-export interface Project {
+export interface Project extends Partial<ProjectContract> {
   id: number
   source: string
   externalId: string
@@ -47,6 +48,7 @@ export interface Project {
 }
 
 export interface CategoryFilter {
+  projectType?: ProjectType | 'all'
   /** 'all' = every category; 'selected' = only listed slugs */
   mode: 'all' | 'selected'
   categories: string[]
@@ -290,7 +292,8 @@ export interface NavigateEvent {
 }
 
 export function defaultCategoryFilter(): CategoryFilter {
-  return { mode: 'all', categories: [], keywordsAny: [], keywordsAll: [], excludeKeywords: [] }
+  return {
+    projectType: 'all', mode: 'all', categories: [], keywordsAny: [], keywordsAll: [], excludeKeywords: [] }
 }
 
 export function defaultSettings(): AppSettings {
@@ -543,11 +546,16 @@ function stringList(v: unknown): string[] {
   return v.filter((x): x is string => typeof x === 'string').map((s) => s.slice(0, 120)).slice(0, 100)
 }
 
+export function sanitizeProjectType(v: unknown): ProjectType | 'all' {
+  return v === 'fixed' || v === 'recurring' ? v : 'all'
+}
+
 function sanitizeFilter(v: unknown): CategoryFilter {
   const d = defaultCategoryFilter()
   if (typeof v !== 'object' || v === null) return d
   const o = v as Record<string, unknown>
   return {
+    projectType: sanitizeProjectType(o['projectType']),
     mode: o['mode'] === 'selected' ? 'selected' : 'all',
     categories: stringList(o['categories']),
     keywordsAny: stringList(o['keywordsAny']),

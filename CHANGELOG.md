@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Mostaql projects now show whether they are a one-time project or a recurring contract (weekly, monthly or every 3 months). You can filter by type, the Proposal Assistant writes per-period proposals, and Quick Apply fills recurring proposals with the price for one period.
 - Quick Apply now also works in Microsoft Edge and Brave. Choose your browser in Quick Apply settings.
 - The proposal assistant now follows the Windows proxy and VPN settings, like monitoring.
 

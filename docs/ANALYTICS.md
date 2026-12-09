@@ -52,7 +52,9 @@ Quick Apply keeps the historical `failed` outcome for compatibility, but disting
 | `tour_completed` | The user finished the tour or opened extension setup from its last stop. |
 | `tour_dismissed` | The user selected Later or closed the tour early. |
 
-The **Welcome tour and extension setup** card counts participating installations once per action over the last 30 complete UTC days. One installation can appear in several rows. The **Quick Apply by system** card counts preparation results by system and outcome over the same period. A ready draft still needs to be submitted by the user.
+The **Welcome tour, extension setup and project type filters** card counts participating installations once per action over the last 30 complete UTC days. One installation can appear in several rows. The **Quick Apply by system** card counts preparation results by system and outcome over the same period. A ready draft still needs to be submitted by the user.
+
+Applying **Fixed** or **Recurring** in the project list or Mostaql alert settings records `project_type_filter` in the existing `feature_used` event with a success outcome. Each surface can count once per app session. The selection, surface and project contents are absent from the event.
 
 The **Quick Apply by browser** card uses the existing `feature_used` event. Completed preparation jobs in Microsoft Edge and Brave record `quick_apply_edge` or `quick_apply_brave` with the job outcome. Chrome continues to report the existing preparation result.
 

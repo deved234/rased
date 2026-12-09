@@ -36,7 +36,7 @@ import {
 import { IPC } from '../shared/channels.js'
 import { TelemetryService, telemetryWorkerEntry } from './telemetry/service.js'
 import { telemetryConfig } from './telemetry/config.js'
-import { ANALYTICS_SUPPORT, UI_SURFACES, deviceContext, durationBucket, isRendererFeature, quickApplyTelemetryError } from '../shared/telemetry.js'
+import { ANALYTICS_SUPPORT, UI_SURFACES, deviceContext, durationBucket, isRendererFeature, quickApplyTelemetryError, type ProjectTypeFilterSurface } from '../shared/telemetry.js'
 import type { SourceId } from '../shared/sources.js'
 import { repairLegacyDevShortcut, RASED_APP_ID, RASED_DEV_APP_ID, taskbarDetails } from './taskbar.js'
 import { backupError, DataBackupManager, isCorruptDatabaseError, recoverCorruptDatabase, recoverPendingRestore } from './dataBackup.js'
@@ -202,6 +202,7 @@ const IS_PACKAGED=app.isPackaged && !process.defaultApp
 app.setAppUserModelId(IS_PACKAGED ? RASED_APP_ID : RASED_DEV_APP_ID)
 
 const sessionId = randomUUID()
+const measuredProjectTypeFilters = new Set<ProjectTypeFilterSurface>()
 const runId = randomUUID()
 let db: Db | null = null
 let searchService: SearchService | undefined
@@ -795,7 +796,7 @@ async function flushPending(batchKeyForGap: string | null): Promise<void> {
         }
         if (!settings.mostaqlEnabled || !settings.mostaqlNotificationsEnabled || paused) return false
         const v = evaluateFilter(toFilterable(p), settings.notifyFilter)
-        return v === 'match' || (!p.categoryConfirmed && settings.notifyUncertainCategory && v === 'uncertain')
+        return v === 'match' || (settings.notifyUncertainCategory && v === 'uncertain')
       },
       onBeep: () => { if (notificationAllowed() && settings.soundEnabled) { testHarness?.record('beep', true); win?.webContents.send(IPC.playBeep) } }
     }
@@ -1103,7 +1104,7 @@ function sweepUncertain(nowMs: number): number[] {
   if (settings.mostaqlEnabled && settings.mostaqlNotificationsEnabled && settings.notifyUncertainCategory && settings.notificationsEnabled) {
     for (const pid of expired) {
       const p = getProjectById(db, pid)
-      if (p && !p.categoryConfirmed && !getUserState(db, pid).hiddenAt && evaluateFilter(toFilterable(p), settings.notifyFilter) === 'uncertain') toNotify.push(pid)
+      if (p && !getUserState(db, pid).hiddenAt && evaluateFilter(toFilterable(p), settings.notifyFilter) === 'uncertain') toNotify.push(pid)
     }
     if (toNotify.length > 0) createPendingEvents(db, toNotify, 'new_project', new Date().toISOString())
   }
@@ -1314,26 +1315,20 @@ const enrichQueue = new EnrichmentQueue({
     }
     if (data?.facts) saveFetchedFacts(db, projectId, data.facts, nowIso)
     else if (data) markFacts(db, projectId, 'failed', 'metadata-unavailable', nowIso)
-    const deadline = uncertainWaits.get(projectId)
-    if (deadline !== undefined) {
-      if (nowMs <= deadline) {
-        // Re-evaluate CURRENT rules; a late non-match stays silent.
-        const verdict = evaluateLateProject(db, projectId, settings, nowIso)
-        if (verdict === 'notify') {
-          uncertainWaits.delete(projectId)
-          deleteClassificationWait(db, projectId)
-          lastRecovering = false
-          void trackWork(flushNotifications(null).then(() => emitProjects([projectId], [projectId])))
-          return
-        }
-      } else {
-        uncertainWaits.delete(projectId)
-        deleteClassificationWait(db, projectId)
-      }
-    }
-    emitProjects([], [projectId])
+    if (!notifyAfterMetadata(projectId, nowMs)) emitProjects([], [projectId])
   }
 })
+
+function notifyAfterMetadata(projectId: number, nowMs: number): boolean {
+  const deadline = uncertainWaits.get(projectId)
+  if (!db || deadline === undefined || nowMs > deadline) return false
+  if (evaluateLateProject(db, projectId, settings, new Date(nowMs).toISOString()) !== 'notify') return false
+  uncertainWaits.delete(projectId)
+  deleteClassificationWait(db, projectId)
+  lastRecovering = false
+  void trackWork(flushNotifications(null).then(() => emitProjects([projectId], [projectId])))
+  return true
+}
 
 // ---------------------------------------------------------------- full details
 
@@ -1361,7 +1356,7 @@ const detailsFetcher = new DetailsFetcher(() => db, {
       budgetMax: data.budgetMax ?? p.budgetMax, currency: data.currency ?? p.currency,
       budgetRaw: data.budgetRaw ?? p.budgetRaw, status: 'ready'
     }, new Date().toISOString())
-    emitProjects([], [projectId])
+    if (!notifyAfterMetadata(projectId, Date.now())) emitProjects([], [projectId])
   },
   onTransportFailure: detailTransportFailure,
   onSettled: (projectId: number) => emitDetails([projectId])
@@ -1958,8 +1953,13 @@ function registerIpc(): void {
   const proposalId = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0
   const proposalNotes = (value: unknown): value is string => typeof value === 'string' && value.length <= 2000
   ipcMain.handle(IPC.getExtensionStatus,event=>mainSender(event)?extensionSnapshot():null)
-  ipcMain.handle(IPC.featureUsed, (event, feature: unknown) => {
-    if (!mainSender(event) || !isRendererFeature(feature)) return { ok: false, error: 'bad-request' }
+  ipcMain.handle(IPC.featureUsed, (event, feature: unknown, surface: unknown) => {
+    if (!mainSender(event)) return { ok: false, error: 'bad-request' }
+    if (feature === 'project_type_filter') {
+      if (surface !== 'list' && surface !== 'alerts') return { ok: false, error: 'bad-request' }
+      if (measuredProjectTypeFilters.has(surface)) return { ok: true }
+      measuredProjectTypeFilters.add(surface)
+    } else if (!isRendererFeature(feature)) return { ok: false, error: 'bad-request' }
     telemetry?.record('feature_used', { feature, outcome: 'success' })
     return { ok: true }
   })
@@ -2512,7 +2512,7 @@ function registerIpc(): void {
     const limit = Math.min(200, Math.max(1, Math.floor(v.limit as number) || 50))
     const offset = Math.min(10_000_000, Math.max(0, Math.floor(Number(v.offset)) || 0))
     const ceilingId = Number.isSafeInteger(v.window?.ceilingId) && Number(v.window?.ceilingId) >= 0 ? Number(v.window?.ceilingId) : undefined
-    if (def.categoryFilter.mode === 'selected' || def.budgetMin !== null || def.budgetMax !== null || !def.includeUnknownBudget) {
+    if (def.categoryFilter.mode === 'selected' || def.categoryFilter.projectType === 'fixed' || def.categoryFilter.projectType === 'recurring' || def.budgetMin !== null || def.budgetMax !== null || !def.includeUnknownBudget) {
       const ids = getUnenrichedNewIds(db, 50).slice(0, 5)
       markEnrichmentPending(db, ids)
       for (const id of ids) { const p = getProjectById(db, id); if (p) enrichQueue.enqueue(id, p.url) }
@@ -2837,7 +2837,7 @@ async function boot(): Promise<void> {
   for (const [id, deadline] of uncertainWaits) {
     if (deadline > Date.now()) {
       const p = getProjectById(db, id)
-      if (p && !p.categoryConfirmed) enrichQueue.enqueue(id, p.url)
+      if (p && evaluateFilter(toFilterable(p), settings.notifyFilter) === 'uncertain') enrichQueue.enqueue(id, p.url)
     }
   }
   if (!getSettingRaw(db, 'app')) saveSettings(settings)

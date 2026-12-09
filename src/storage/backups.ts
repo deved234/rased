@@ -67,7 +67,7 @@ export function finalizeBackup(temporary: string, appVersion: string): Inspected
     runInTransaction(copy, () => {
       portableSettings(copy)
       copy.exec(`DELETE FROM diagnostics; DELETE FROM extension_jobs; DELETE FROM quick_apply_tickets; DELETE FROM notification_activations;
-        DELETE FROM pending_classifications; DELETE FROM notification_batches;
+        DELETE FROM pending_classifications; DELETE FROM notification_batches; DELETE FROM project_facts_cache;
         DELETE FROM watch_episode_member; DELETE FROM watch_episode; DELETE FROM watch_source_state;
         UPDATE notification_events SET status='suppressed' WHERE status IN ('pending','dispatching','uncertain');
         UPDATE notification_events SET session_id=NULL, batch_key=NULL, episode_id=NULL;
@@ -116,9 +116,13 @@ export function inspectBackup(file: string): InspectedBackup {
     if (version > SCHEMA_VERSION) throw Error('newer-schema')
     // Schema 9 adds only non-portable notification activation tickets. Existing
     // schema-8 archives remain valid and contain every durable table we restore.
-    if (![8,9,10,SCHEMA_VERSION].includes(version)) throw Error('bad-schema')
+    if (![8,9,10,11,SCHEMA_VERSION].includes(version)) throw Error('bad-schema')
     const schema = db.prepare("SELECT name,type,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").all() as unknown as { name: string; type: string; sql: string | null }[]
     const expected = new Map(referenceSchema())
+    if (version < 12) {
+      expected.delete('project_facts_cache')
+      expected.set('projects', expected.get('projects')!.replace(', project_type TEXT NULL, renew_every TEXT NULL, renew_raw TEXT NULL', ''))
+    } else if (db.prepare('SELECT 1 FROM project_facts_cache LIMIT 1').get()) throw Error('bad-schema')
     if (version === 8) expected.delete('notification_activations')
     if (version < 10) for (const name of expected.keys()) if (name.startsWith('project_search_') || name.startsWith('search_')) expected.delete(name)
     if (version < 11) {

@@ -47,6 +47,8 @@ Click **Quick Apply** on the project card or in its details. On Windows and Mac,
 
 Price = minimum + (maximum − minimum) × percentage / 100, adjusted to the form's accepted step/range. For $25–50, 0% selects $25 and 100% selects $50. Duration = the client's available duration + your extra days. Missing/invalid data is left for manual review, not fabricated.
 
+For a recurring Mostaql contract, Quick Apply uses the single project budget as the price for one period, adjusted to the form’s price limits. It fills the price and proposal text and leaves the platform’s renewal field as it is. Review the price for one period and submit the proposal yourself.
+
 An existing draft is preserved. Clear/edit it yourself before starting another fill. Repeated clicks focus a known open project tab rather than refill it. Disabling the feature or revoking/changing the destination cancels pending work.
 
 ## Direct preparation and Assistant
@@ -67,7 +69,7 @@ Drafts above **10,000 characters** stay saved but cannot be prepared; shorten th
 | `opening` | The browser is opening the project page and starting the fill. | Wait and keep the profile open. |
 | `reading` | The extension is reading the form and filling the proposal fields. | Wait and keep the project tab open. |
 | `ready` | The draft is in the form; nothing has been submitted. | Review every field in your browser and press the site's submit button yourself. |
-| `needs-input` | Price or duration could not be filled automatically (missing/invalid budget or duration, or form constraints). | Complete the missing values in your browser, then submit yourself. |
+| `needs-input` | Price or delivery duration could not be filled automatically due to missing or invalid data or form constraints. Recurring projects only need a price and proposal text. | Complete the missing values in your browser, then submit yourself. |
 | `needs-login` | The site asked for a login session. | Sign in on the site in the selected browser profile, then retry. |
 | `draft-exists` | The proposal form already had content, so RASED preserved it instead of overwriting. | Review and submit the existing draft, or clear it, then retry. |
 | `failed` | Preparation stopped; the accompanying error code explains why. | Follow the matching error row below and retry. |

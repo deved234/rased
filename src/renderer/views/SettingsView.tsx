@@ -1,3 +1,4 @@
+import { ProjectTypeSelect } from '../components/ProjectType.js'
 import React from 'react'
 import { LegalView } from './LegalView.js'
 import { UpdatesView, updatesTitle } from './UpdatesView.js'
@@ -375,6 +376,12 @@ export function SettingsView({
                 <span>{lang === 'ar' ? 'تنبيهات مشاريع مستقل' : 'Mostaql project alerts'}</span>
                 <Toggle checked={settings.mostaqlNotificationsEnabled} onChange={on => void patchSettings({ mostaqlNotificationsEnabled: on })} label={lang === 'ar' ? 'تفعيل تنبيهات مستقل' : 'Enable Mostaql alerts'} />
               </div>
+              <ProjectTypeSelect lang={lang} value={settings.notifyFilter.projectType} onChange={projectType => {
+                void writeSettings({ notifyFilter: { ...settings.notifyFilter, projectType } }).then(() => {
+                  setSaveError(false)
+                  if (projectType !== 'all') void rased.featureUsed('project_type_filter', 'alerts').catch(() => {})
+                }).catch(() => setSaveError(true))
+              }} />
               <CategoryEditor lang={lang} value={settings.notifyFilter} onChange={(f) => void patchSettings({ notifyFilter: f })} />
               <div className="set-row">
                 <label>{t.notifyUncertain}</label>

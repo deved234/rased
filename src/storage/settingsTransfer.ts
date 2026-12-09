@@ -77,7 +77,9 @@ export function parseSettingsTransfer(value: unknown): SettingsTransfer {
   sanitized.quickApply = { enabled, template, budgetPositionPercent, extraDays }
   const validKnownFields = (input: unknown, normalized: unknown): boolean => {
     if (input && normalized && typeof input === 'object' && typeof normalized === 'object' && !Array.isArray(input) && !Array.isArray(normalized)) {
-      return Object.entries(input).every(([key, val]) => !Object.hasOwn(normalized, key) || validKnownFields(val, (normalized as Record<string, unknown>)[key]))
+      // An unknown project type is normalized to All, including in legacy transfers.
+      return Object.entries(input).every(([key, val]) => key === 'projectType' ||
+        !Object.hasOwn(normalized, key) || validKnownFields(val, (normalized as Record<string, unknown>)[key]))
     }
     return isDeepStrictEqual(input, normalized)
   }

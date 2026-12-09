@@ -67,6 +67,9 @@ interface ProjectRow {
   platform_status: string | null
   duration_days: number | null
   duration_raw: string | null
+  project_type: Project['projectType']
+  renew_every: Project['renewEvery']
+  renew_raw: string | null
   budget_raw: string | null
   enrichment_status: EnrichmentStatus
 }
@@ -106,6 +109,9 @@ export function mapProject(row: ProjectRow): Project {
     platformStatus: row.platform_status,
     durationDays: row.duration_days,
     durationRaw: row.duration_raw,
+    projectType: row.source === 'mostaql' ? row.project_type ?? null : null,
+    renewEvery: row.source === 'mostaql' ? row.renew_every ?? null : null,
+    renewRaw: row.source === 'mostaql' ? row.renew_raw : null,
     budgetRaw: row.budget_raw,
     enrichmentStatus: row.enrichment_status
   }

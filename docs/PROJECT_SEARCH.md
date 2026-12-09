@@ -8,7 +8,9 @@ The search box looks for a literal substring within an individual title, excerpt
 
 The filter drawer has separate **Search my notes** and **Search my proposal drafts** switches, both off by default. These choices can be saved with a filter or transferred with settings. Personal text is normalized only while querying its existing local record. List responses contain small match-field labels, never description bodies, notes or draft text.
 
-Category keyword rules keep their existing notification semantics: they use title, excerpt and skills, not the full description or personal text. Category filters apply to Mostaql. Source, saved/hidden state, unread, personal status and budget filters still combine with search.
+Category keyword rules keep their existing notification semantics: they use title, excerpt and skills, not the full description or personal text. Category filters apply to Mostaql. Source, saved/hidden state, unread, personal status and budget filters still combine with search. **Project type** combines with them and can be included in a saved filter. **Fixed** and **Recurring** match confirmed Mostaql types. **All** includes projects whose type has yet to be fetched and projects from other platforms. The type filter uses the stored project field directly.
+
+The Mostaql alert filter can also select a project type. When RSS has just discovered a project, RASED waits for details under the same rules as an unconfirmed category. The existing uncertain-project option controls whether an alert can be sent if the type stays unknown.
 
 ## Live results
 
@@ -26,7 +28,7 @@ SQL filters, counts and pagination run in a read-only Electron utility process. 
 
 Schema 10 contains a disposable public-text cache, contentless trigram candidate index, compact short-description keys and a durable dirty queue. Literal predicates verify index candidates. Missing/invalid cache rows use the originals, so backfill never intentionally hides results. An independent utility process builds short transactions and yields to competing writers. Notes and proposal drafts have no derived persistent copies. Source protections and collector scheduling remain independent.
 
-Portable backups omit derived entries and clear FTS index segments before vacuuming. Schema-8/9 archives remain supported; restore queues a rebuild. Keep a matching pre-upgrade backup if reverting to an old application: do not manually lower `user_version` or open an upgraded database with an older executable.
+Portable backups omit derived entries and clear FTS index segments before vacuuming. Schema 8 through 11 archives remain supported; restore queues a rebuild. Keep a matching pre-upgrade backup if reverting to an old application: do not manually lower `user_version` or open an upgraded database with an older executable.
 
 Build first, then run `npm run test:search`. Vitest covers normalization, SQL/oracle parity, index invalidation, Unicode, private flags, snapshots, rollback, queue ordering, stale retries and reader lifecycle. Integration uses real Electron/preload/SQLite/React with synthetic TEMP profiles. Performance evidence and internal acceptance reports belong in ignored `.local/`; measurements are device-dependent, not a promise of instantaneous results.
 

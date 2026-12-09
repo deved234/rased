@@ -7,8 +7,17 @@ export function removeSearchSchema(db: DatabaseSync): void {
   db.exec('DROP TABLE project_search_cache; DROP TABLE project_search_body; DROP TABLE project_search_fts; DROP TABLE project_search_dirty; DROP TABLE project_search_state; DROP INDEX idx_projects_source_seen;')
 }
 
-/** Downgrade an open archive database from schema 11 to schema 10 shape. */
+export function downgradeToSchema11(db: DatabaseSync): void {
+  db.exec('DROP TABLE IF EXISTS project_facts_cache;')
+  const columns = db.prepare('PRAGMA table_info(projects)').all() as { name: string }[]
+  for (const field of ['project_type', 'renew_every', 'renew_raw']) {
+    if (columns.some(column => column.name === field)) db.exec(`ALTER TABLE projects DROP COLUMN ${field};`)
+  }
+}
+
+/** Remove additions made after schema 10. */
 export function downgradeToSchema10(db: DatabaseSync): void {
+  downgradeToSchema11(db)
   db.exec('DROP TABLE IF EXISTS watch_episode_member; DROP TABLE IF EXISTS watch_episode; DROP TABLE IF EXISTS watch_source_state; DROP TABLE IF EXISTS project_watch;')
   const hasOrigin = (db.prepare('PRAGMA table_info(notification_activations)').all() as { name: string }[]).some(c => c.name === 'origin')
   if (hasOrigin) db.exec('ALTER TABLE notification_activations DROP COLUMN origin;')

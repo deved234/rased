@@ -36,6 +36,7 @@ export function compileProjectQuery(def: FilterDefinition): Compiled {
   const where: string[] = [], params: SQLInputValue[] = []
   const add = (clause: string, ...values: SQLInputValue[]): void => { where.push(clause); params.push(...values) }
   if (def.source !== 'all') add('p.source=?', def.source)
+  if (keywords.projectType === 'fixed' || keywords.projectType === 'recurring') add("p.source='mostaql' AND p.project_type=?", keywords.projectType)
   add(def.scope === 'hidden' ? 'u.hidden_at IS NOT NULL' : 'u.hidden_at IS NULL')
   if (def.scope === 'saved') add('u.saved_at IS NOT NULL')
   if (def.unreadOnly) add('p.read_at IS NULL')

@@ -140,16 +140,16 @@ describe('Administrative analytics boundaries', () => {
     expect(adoption.sql).toContain('distinct_id IN (SELECT distinct_id')
     for (const source of ['mostaql', 'khamsat', 'nafezly', 'kaf']) expect(definitions.flatMap(d => d.insights).find(i => i.name === source + ' monitoring')!.sql).toContain(`coalesce(toInt(properties.${source}_success),0)`)
   })
-  it('counts Quick Apply outcomes and distinct setup and tour installations over complete UTC days', () => {
+  it('counts Quick Apply outcomes and distinct setup, tour and type filter installations over complete UTC days', () => {
     const definitions = dashboardDefinitions() as { name: string; insights: { name: string; sql: string }[] }[]
     const quickApply = definitions.find(d => d.name === 'RASED — Devices & platforms')!.insights.find(i => i.name === 'Quick Apply by system')!.sql
     expect(quickApply).toContain('GROUP BY raw.uuid) WHERE')
     expect(quickApply).toContain('sum(toInt(properties.event_count))')
     expect(quickApply).toContain('coalesce(properties.os_family, multiIf(properties.windows_family')
     expect(quickApply).toContain("event='rased.app.quick_apply_result' GROUP BY os,outcome")
-    const tour = definitions.find(d => d.name === 'RASED — Workflows')!.insights.find(i => i.name === 'Welcome tour and extension setup')!.sql
+    const tour = definitions.find(d => d.name === 'RASED — Workflows')!.insights.find(i => i.name === 'Welcome tour, extension setup and project type filters')!.sql
     expect(tour).toContain('uniqExact(distinct_id) AS installations')
-    expect(tour).toContain("event='rased.app.feature_used' AND properties.feature IN ('extension_wizard_opened','extension_wizard_completed','tour_started','tour_completed','tour_dismissed') GROUP BY feature")
+    expect(tour).toContain("event='rased.app.feature_used' AND properties.feature IN ('extension_wizard_opened','extension_wizard_completed','tour_started','tour_completed','tour_dismissed','project_type_filter') GROUP BY feature")
     for (const sql of [quickApply, tour]) {
       expect(sql).toContain("BETWEEN toDate(toTimeZone(now(), 'UTC'))-30")
       expect(sql).toContain("toDate(toTimeZone(timestamp, 'UTC')) < toDate(toTimeZone(now(), 'UTC'))")

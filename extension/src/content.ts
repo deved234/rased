@@ -1,6 +1,6 @@
 /// <reference types="chrome" />
 import { inspectOffer, fillOffer } from '../../src/shared/quickApplyDom.js'
-import { quickPrice } from '../../src/shared/quickApply.js'
+import { quickPrice, recurringQuickPrice } from '../../src/shared/quickApply.js'
 import { record, validPrepare, type PrepareJob } from '../../src/shared/extension/protocol.js'
 let busy=false
 const completed=new Set<string>()
@@ -34,15 +34,23 @@ async function prepare(job:PrepareJob):Promise<void> {
     }
     if(info.kind!=='form'){report(info.kind==='login'?'needs-login':'failed',info.kind==='login'?'login-required':'form-unavailable');banner(ar?'سجّل دخولك في الموقع، ثم ابدأ التقديم السريع مرة أخرى من راصد.':'Sign in to the website, then start Quick Apply again in RASED.',ar);return}
     if(info.existing){report('draft-exists','draft-exists');banner(ar?'توجد مسودة في النموذج. تركناها كما هي؛ راجعها أو امسحها بنفسك ثم أعد المحاولة.':'An existing draft was preserved. Review or clear it yourself, then retry.',ar);return}
-    const cost=info.constraints[1]!,period=info.constraints[0]!
-    let price=info.min!=null&&info.max!=null?quickPrice(info.min,info.max,job.settings.budgetPositionPercent,cost.step==='any'?0.01:Number(cost.step)||1,cost.min??0):null
+    const { cost, period, recurring } = info
+    let price = info.min === null || info.max === null ? null : recurring
+      ? recurringQuickPrice(info.min, cost)
+      : quickPrice(info.min, info.max, job.settings.budgetPositionPercent, cost.step === 'any' ? 0.01 : Number(cost.step) || 1, cost.min ?? 0)
     const rawDays=info.originalDays===null?null:info.originalDays+job.settings.extraDays
-    const days=rawDays!==null&&rawDays>0&&(!period.min||rawDays>=period.min)&&(!period.max||rawDays<=period.max)&&(!period.step||period.step==='any'||Number.isFinite(Number(period.step))&&(rawDays-(period.min??0))%Number(period.step)===0)?rawDays:null
+    const days=period&&rawDays!==null&&rawDays>0&&(!period.min||rawDays>=period.min)&&(!period.max||rawDays<=period.max)&&(!period.step||period.step==='any'||Number.isFinite(Number(period.step))&&(rawDays-(period.min??0))%Number(period.step)===0)?rawDays:null
     if(price!==null&&((cost.min!==null&&price<cost.min)||(cost.max!==null&&price>cost.max)||(cost.step!=='any'&&(price-(cost.min??0))/(Number(cost.step)||1)%1>1e-7)))price=null
     if(cancelled||Date.now()>=job.expiresAt){report('failed','expired');return}
-    const filled=await fillOffer({source:job.source,externalId:job.externalId,template:job.settings.template,price,days,replace:false})
+    const filled=await fillOffer({source:job.source,externalId:job.externalId,template:job.settings.template,price,days,replace:false,recurring})
     if(!filled.ok){report(filled.error==='draft-exists'?'draft-exists':'failed',filled.error??'fill-failed');banner(ar?'تعذر تعبئة النموذج بأمان. راجعه يدويًا.':'The form could not be filled safely. Review it manually.',ar);return}
-    report(price===null||days===null?'needs-input':'ready',undefined,price,days)
+    report(price === null || (!recurring && days === null) ? 'needs-input' : 'ready', undefined, price, days)
+    if (recurring) {
+      banner(price === null
+        ? (ar ? 'أدخل سعر فترة واحدة، ثم راجع العرض وقدّمه بنفسك.' : 'Enter the price for one period, then review and submit yourself.')
+        : (ar ? 'السعر لفترة واحدة. راجع العرض وقدّمه بنفسك.' : 'The price is for one period. Review and submit yourself.'), ar)
+      return
+    }
     banner(price===null||days===null?(ar?'النص جاهز. أدخل السعر أو المدة الناقصة بنفسك، وراجع العرض قبل تقديمه.':'Draft prepared. Complete missing price or duration and review before submitting.'):(ar?`المسودة جاهزة: $${price} · ${days} يوم. راجع العرض واضغط تقديم بنفسك.`:`Draft ready: $${price} · ${days} days. Review and submit yourself.`),ar)
   }finally{busy=false}
 }

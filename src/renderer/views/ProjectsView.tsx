@@ -253,6 +253,7 @@ export function ProjectsView({
 
   const activeFilterCount =
     (def.source !== 'all' ? 1 : 0) +
+    (def.categoryFilter.projectType && def.categoryFilter.projectType !== 'all' ? 1 : 0) +
     (def.categoryFilter.mode === 'selected' ? def.categoryFilter.categories.length : 0) +
     def.categoryFilter.keywordsAny.length +
     def.categoryFilter.keywordsAll.length +
@@ -352,7 +353,7 @@ export function ProjectsView({
         <div className="list-toolbar">
           <div className="source-segment" data-tour="sources" role="group" aria-label={t.filterSource}>
             {(['all', 'mostaql', 'khamsat', 'nafezly', 'kaf'] as const).map(source => (
-              <button key={source} className={def.source === source ? 'source-option active' : 'source-option'} aria-pressed={def.source === source} onClick={() => applyDefinition(source === 'khamsat' || source === 'nafezly' || source === 'kaf' ? { ...fullDef, source, categoryFilter: { ...def.categoryFilter, mode: 'all', categories: [] }, ...(source === 'kaf' ? {} : { budgetMin: null, budgetMax: null, includeUnknownBudget: true }) } : { ...fullDef, source })}>
+              <button key={source} className={def.source === source ? 'source-option active' : 'source-option'} aria-pressed={def.source === source} onClick={() => applyDefinition(source === 'khamsat' || source === 'nafezly' || source === 'kaf' ? { ...fullDef, source, categoryFilter: { ...def.categoryFilter, mode: 'all', categories: [], projectType: 'all' }, ...(source === 'kaf' ? {} : { budgetMin: null, budgetMax: null, includeUnknownBudget: true }) } : { ...fullDef, source })}>
                 {source === 'all' ? (lang === 'ar' ? 'كل المصادر' : 'All sources') : source === 'mostaql' ? t.sourceMostaql : source === 'khamsat' ? t.sourceKhamsat : source === 'kaf' ? t.sourceKaf : t.sourceNafezly}
               </button>
             ))}
@@ -471,7 +472,11 @@ export function ProjectsView({
           notifyFilter={settings.notifyFilter}
           linked={settings.linkDisplayAndNotifyFilters}
           onToggleLink={(v) => void patchSettings({ linkDisplayAndNotifyFilters: v })}
-          onApply={(d) => { applyDefinition(d); setDrawer(false) }}
+          onApply={(d) => {
+            applyDefinition(d)
+            if (d.categoryFilter.projectType && d.categoryFilter.projectType !== 'all') void rased.featureUsed('project_type_filter', 'list').catch(() => {})
+            setDrawer(false)
+          }}
           onSave={(name, d) => {
             if (filterMutation.current) return
             filterMutation.current = true; setFilterBusy(true); setActionError(null)

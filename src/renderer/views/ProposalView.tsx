@@ -3,8 +3,9 @@ import React from 'react'
 import { rased } from '../api.js'
 import { go } from '../router.js'
 import { useUnsavedChanges } from '../components/useUnsavedChanges.js'
-import type { Lang } from '../i18n.js'
+import { STRINGS, type Lang } from '../i18n.js'
 import type { ProfileSet } from '@shared/proposalProfiles.js'
+import { perPeriodBudget, renewalLabel } from '../format.js'
 import type { ProposalDraft, ProposalPreview } from '@shared/proposals.js'
 import { AI_PROPOSAL_PLATFORM, isAiProposalSource } from '@shared/proposals.js'
 import { sourceAllowed } from '@shared/extension/protocol.js'
@@ -139,7 +140,10 @@ export function ProposalView({ lang, projectId }: { lang: Lang; projectId: numbe
         <div className="proposal-fields"><strong dir="auto">{preview.title}</strong><span className="tag uncertain">{preview.provenance === 'full' ? (ar ? 'وصف كامل' : 'Full description') : (ar ? 'وصف غير كامل' : 'Incomplete description')}</span></div>
         <details><summary>{ar ? 'عرض نص المشروع والملف الشخصي المرسل' : 'Show project text and profile sent'}</summary>
           <pre className="proposal-preview" dir="auto">{preview.description}</pre>
-          <p>{ar ? 'التصنيف' : 'Category'}: {preview.category ?? '—'} · {ar ? 'المهارات' : 'Skills'}: {preview.skills.join('، ') || '—'} · {ar ? 'الميزانية' : 'Budget'}: {preview.budget ?? '—'}</p>
+          <p>{ar ? 'التصنيف' : 'Category'}: {preview.category ?? '—'} · {ar ? 'المهارات' : 'Skills'}: {preview.skills.join('، ') || '—'} · {ar ? 'الميزانية' : 'Budget'}: {(preview.projectType === 'recurring' ? perPeriodBudget(preview.budget, preview.renewEvery, lang) : preview.budget) ?? '—'}</p>
+          {preview.projectType && <p>{preview.projectType === 'fixed' ? STRINGS[lang].projectTypeFixed : STRINGS[lang].projectTypeRecurring}
+            {preview.projectType === 'recurring' && (preview.renewEvery || preview.renewRaw) && <> · {renewalLabel(preview.renewEvery, preview.renewRaw, lang)}</>}
+          </p>}
           <dl className="profile-preview">{Object.entries(preview.profile).map(([field,value])=><div key={field}><dt>{({skills:ar?'المهارات':'Skills',experience:ar?'الخبرة':'Experience',portfolio:ar?'الأعمال':'Portfolio',tone:ar?'أسلوب العرض':'Tone',language:ar?'اللغة':'Language'} as Record<string,string>)[field]??field}</dt><dd dir="auto">{String(value)||'—'}</dd></div>)}</dl>
           {preview.projectNotes && <p dir="auto">{preview.projectNotes}</p>}
         </details>
