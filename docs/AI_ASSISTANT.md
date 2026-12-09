@@ -21,6 +21,8 @@ The preview is built from data RASED already stores: a full saved detail descrip
 
 Network hosts are fixed HTTPS endpoints. One generation request runs at a time; generation times out after 45 seconds and catalog loading after 15 seconds. Cancellation, changing the key or leaving the generation view prevents a late response from becoming a saved draft. There is no automatic paid retry or fallback to another company.
 
+Proposal requests follow the system proxy settings, just like monitoring.
+
 The app uses Gemini generateContent, OpenAI Responses (`store:false`) and Claude Messages. Provider retention policies still apply; `store:false` does not promise zero retention. Read [Privacy](../PRIVACY.md).
 
 ## Verification and limitations

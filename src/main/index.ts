@@ -291,8 +291,9 @@ let updateStartupTimer: NodeJS.Timeout | null = null
 let updateTimer: NodeJS.Timeout | null = null
 let notificationCleanupTimer: NodeJS.Timeout | null = null
 const testHarness = isolatedTestHarness(app.getPath('userData'), process.argv)
-// Collectors use Chromium networking so Windows proxy/VPN settings apply; isolated tests keep their fixture fetch.
-const collectorFetch: typeof fetch = testHarness?.fetchImpl ?? createSystemFetch()
+// Share Chromium networking for Windows proxy/VPN settings while isolated tests use fixture fetches.
+const systemFetch = createSystemFetch()
+const collectorFetch: typeof fetch = testHarness?.fetchImpl ?? systemFetch
 let telemetry: TelemetryService | null = null
 let lastQuickTelemetry = ''
 let quickTelemetryStarted = Date.now()
@@ -2817,7 +2818,7 @@ async function boot(): Promise<void> {
   if (testHarness && existsSync(join(app.getPath('userData'), 'startup-failure.json'))) throw Error('synthetic startup failure')
   telemetry = new TelemetryService({ root: app.getPath('userData'), entry: telemetryWorkerEntry(__dirname), version: APP_VERSION, language: settings.language, device: deviceContext(process.platform, osRelease(), process.getSystemVersion(), process.arch), config: telemetryConfig(IS_PACKAGED, !!testHarness), fixture: !!testHarness && existsSync(join(app.getPath('userData'), 'telemetry-fixture.json')), changed: () => { if (telemetry && !quitRequested) { syncAnalyticsAccess(); broadcast(IPC.analyticsChanged, telemetry.status()) } } })
   telemetry.start(notificationBoot)
-  aiService = new AiService(db, app.getPath('userData'), testHarness?.aiFetchImpl, auditUi, result => telemetry?.record('proposal_result', result))
+  aiService = new AiService(db, app.getPath('userData'), testHarness?.aiFetchImpl ?? systemFetch, auditUi, result => telemetry?.record('proposal_result', result))
   cleanupNotificationActivations(db)
   notificationCleanupTimer = setInterval(() => { if (!quitRequested && db?.isOpen) cleanupNotificationActivations(db) }, 60 * 60 * 1000)
   notificationCleanupTimer.unref()

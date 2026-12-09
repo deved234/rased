@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The proposal assistant now follows the Windows proxy and VPN settings, like monitoring.
+
 ## 0.15.0 — 2026-12-04
 
 - Quick Apply now fills proposal forms on Mostaql and Nafezly in Google Chrome on Windows, Mac and Linux. Review and submit the proposal yourself. On Mac, eligible notifications offer **Prepare draft**. On Linux, use the button on the project card or in its details.
