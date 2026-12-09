@@ -11,14 +11,14 @@ import { matchesKafKeywords } from '../collector/kaf.js'
 // The collector lives here (outside React). Renderer is display-only.
 
 import { randomUUID } from 'node:crypto'
-import { homedir, release as osRelease } from 'node:os'
+import { release as osRelease } from 'node:os'
 import { UpdateController } from './updates.js'
 import { testUpdater, testUpdaterMode } from './testHarness.js'
 import { createUpdaterPort } from './platform/updater.js'
 import { toTemplateBitmap } from './platform/trayTemplate.js'
 import { version as APP_VERSION } from '../../package.json'
-import { accessSync, constants as fsConstants, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { delimiter, isAbsolute, join, relative, resolve } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import {
   app,
   BrowserWindow,
@@ -36,7 +36,7 @@ import {
 import { IPC } from '../shared/channels.js'
 import { TelemetryService, telemetryWorkerEntry } from './telemetry/service.js'
 import { telemetryConfig } from './telemetry/config.js'
-import { ANALYTICS_SUPPORT, UI_SURFACES, deviceContext, durationBucket, isRendererFeature, quickApplyTelemetryError } from '../shared/telemetry.js'
+import { ANALYTICS_SUPPORT, UI_SURFACES, deviceContext, durationBucket, isRendererFeature, quickApplyTelemetryError, type ProjectTypeFilterSurface } from '../shared/telemetry.js'
 import type { SourceId } from '../shared/sources.js'
 import { repairLegacyDevShortcut, RASED_APP_ID, RASED_DEV_APP_ID, taskbarDetails } from './taskbar.js'
 import { backupError, DataBackupManager, isCorruptDatabaseError, recoverCorruptDatabase, recoverPendingRestore } from './dataBackup.js'
@@ -166,46 +166,20 @@ import type { ProposalDraft } from '../shared/proposals.js'
 import { validQuickApply, validQuickMode } from '../shared/quickApply.js'
 import { retireQuickBrowser } from './retireQuickBrowser.js'
 import { ExtensionBroker } from './extension/broker.js'
-import { parseExtensionTicket, nonce, record, EXTENSION_VERSION, type ExtensionStatus } from '../shared/extension/protocol.js'
+import { parseExtensionTicket, nonce, record, EXTENSION_VERSION, type ExtensionStatus, type JobStatus } from '../shared/extension/protocol.js'
 import { clipboard } from 'electron'
-import { execFile, spawn } from 'node:child_process'
-import { promisify } from 'node:util'
+import { extensionsPage, installedExtensionBrowsers, launchBrowser } from './extension/browsers.js'
+import { resolveExtensionBrowser } from '../shared/extension/browsers.js'
 
 let quickAssistant:QuickAssistant|null=null
 let extension:ExtensionBroker|null=null
 let extensionReady=false
 const pendingExtensionUrls=new Set<string>()
-function extensionSnapshot():ExtensionStatus{return extension ? {...extension.status(),assistant:quickAssistant?.status()??null} : {installed:false,registered:false,extensionSeen:false,folder:join(app.getPath('userData'),'chrome-link','extension'),extensionVersion:EXTENSION_VERSION,clients:[],pairing:[],selectedId:null,lastJob:null,protocolReady:false,error:'bridge-unavailable'}}
-const execChrome=promisify(execFile)
-async function launchChrome(url='about:blank'):Promise<void> {
-  // Normal installed Chrome uses its own cookies. No debugging or profile access.
-  if(process.platform==='win32'){
-    const candidates=[join(process.env['PROGRAMFILES']??'C:\\Program Files','Google','Chrome','Application','chrome.exe'),join(process.env['PROGRAMFILES(X86)']??'C:\\Program Files (x86)','Google','Chrome','Application','chrome.exe'),join(process.env['LOCALAPPDATA']??'','Google','Chrome','Application','chrome.exe')]
-    const executable=candidates.find(path=>{try{return statSync(path).isFile()}catch{return false}})
-    if(!executable)throw Error('chrome-unavailable')
-    void execChrome(executable,[url],{windowsHide:true}).catch(()=>undefined)
-    return
-  }
-  if(process.platform==='darwin'){
-    const found=['/Applications/Google Chrome.app',join(homedir(),'Applications','Google Chrome.app')].some(p=>{try{return statSync(p).isDirectory()}catch{return false}})
-    if(!found)throw Error('chrome-unavailable')
-    await execChrome('open',['-a','Google Chrome',url]).catch(()=>{throw Error('chrome-unavailable')})
-    return
-  }
-  if(process.platform==='linux'){
-    const names=['google-chrome-stable','google-chrome']
-    const pathDirs=(process.env['PATH']??'').split(delimiter).filter(Boolean)
-    const candidates=[...names.flatMap(name=>[...pathDirs.map(dir=>resolve(dir,name)),join('/usr/bin',name)]),'/opt/google/chrome/chrome']
-    const executable=candidates.find(path=>{try{accessSync(path,fsConstants.X_OK);return statSync(path).isFile()}catch{return false}})
-    if(!executable)throw Error('chrome-unavailable')
-    const child=spawn(executable,[url],{detached:true,stdio:'ignore'})
-    await new Promise<void>((resolve,reject)=>{
-      child.once('error',()=>reject(Error('chrome-unavailable')))
-      child.once('spawn',()=>{child.unref();resolve()})
-    })
-    return
-  }
-  throw Error('chrome-unavailable')
+function extensionSnapshot(): ExtensionStatus {
+  if (extension) return { ...extension.status(), assistant: quickAssistant?.status() ?? null }
+  const browserChoice = settings.extensionBrowser
+  const installedBrowsers = installedExtensionBrowsers()
+  return { browser: resolveExtensionBrowser(browserChoice, installedBrowsers), browserChoice, installedBrowsers, installed: false, registered: false, extensionSeen: false, folder: join(app.getPath('userData'), 'chrome-link', 'extension'), extensionVersion: EXTENSION_VERSION, clients: [], pairing: [], selectedId: null, lastJob: null, protocolReady: false, error: 'bridge-unavailable' }
 }
 async function activateExtensionUrl(raw:string):Promise<void> {
   if (!IS_PACKAGED) raw = raw.replace(/^rased-dev:/, 'rased:')
@@ -214,8 +188,14 @@ async function activateExtensionUrl(raw:string):Promise<void> {
   if (!applicationAccessAllowed()) { win?.show(); return }
   const result=await extension?.activate(ticket)
   if(!result||!result.ok){
+    if (result?.error === 'extension-outdated') {
+      win?.show()
+      win?.webContents.send(IPC.openSettings, 'quick')
+      if (!testHarness) void dialog.showMessageBox({ type:'info', message:settings.language === 'ar' ? 'أعد تحميل إضافة راصد في متصفحك، ثم حاول مرة أخرى.' : 'Reload the RASED extension in your browser, then try again.' })
+      return
+    }
     win?.show();win?.webContents.send(IPC.openSettings, result && !result.ok && result.error === 'text-empty' ? 'ai' : undefined)
-    if(!testHarness)void dialog.showMessageBox({type:'info',message:result && !result.ok && result.error === 'text-empty' ? (settings.language === 'ar' ? 'أضف قالبًا للبروفايل الافتراضي أو استخدم التقديم السريع بمساعد العروض' : 'Add a template to the default profile or use Quick Apply with Assistant') : settings.language==='ar'?'تعذر بدء التقديم السريع. راجع ربط Chrome وإعدادات القالب، أو ابدأ من بطاقة المشروع.':'Quick Apply could not start. Check Chrome pairing and your template, or start from the project card.'})
+    if(!testHarness)void dialog.showMessageBox({type:'info',message:result && !result.ok && result.error === 'text-empty' ? (settings.language === 'ar' ? 'أضف قالبًا للبروفايل الافتراضي أو استخدم التقديم السريع بمساعد العروض' : 'Add a template to the default profile or use Quick Apply with Assistant') : settings.language==='ar'?'تعذر بدء التقديم السريع. راجع ربط المتصفح وإعدادات القالب، أو ابدأ من بطاقة المشروع.':'Quick Apply could not start. Check your browser pairing and template, or start from the project card.'})
   }
 }
 
@@ -228,6 +208,7 @@ const IS_PACKAGED=app.isPackaged && !process.defaultApp
 app.setAppUserModelId(IS_PACKAGED ? RASED_APP_ID : RASED_DEV_APP_ID)
 
 const sessionId = randomUUID()
+const measuredProjectTypeFilters = new Set<ProjectTypeFilterSurface>()
 const runId = randomUUID()
 let db: Db | null = null
 let searchService: SearchService | undefined
@@ -291,10 +272,11 @@ let updateStartupTimer: NodeJS.Timeout | null = null
 let updateTimer: NodeJS.Timeout | null = null
 let notificationCleanupTimer: NodeJS.Timeout | null = null
 const testHarness = isolatedTestHarness(app.getPath('userData'), process.argv)
-// Collectors use Chromium networking so Windows proxy/VPN settings apply; isolated tests keep their fixture fetch.
-const collectorFetch: typeof fetch = testHarness?.fetchImpl ?? createSystemFetch()
+// Share Chromium networking for Windows proxy/VPN settings while isolated tests use fixture fetches.
+const systemFetch = createSystemFetch()
+const collectorFetch: typeof fetch = testHarness?.fetchImpl ?? systemFetch
 let telemetry: TelemetryService | null = null
-let lastQuickTelemetry = ''
+let lastQuickTelemetry: JobStatus | null = null
 let quickTelemetryStarted = Date.now()
 let quickTelemetryRequest = ''
 function sourceForTelemetry(url: string): SourceId | 'unknown' {
@@ -307,12 +289,15 @@ function extensionChanged(): void {
   const state = extensionSnapshot()
   broadcast(IPC.extensionStatus, state)
   const job = state?.lastJob
-  if (!job) return
+  if (!job || lastQuickTelemetry === job) return
   if (quickTelemetryRequest !== job.requestId) { quickTelemetryRequest = job.requestId; quickTelemetryStarted = Date.now() }
-  if (lastQuickTelemetry === job.requestId || !['ready', 'needs-input', 'needs-login', 'draft-exists', 'failed', 'cancelled', 'expired'].includes(job.phase)) return
-  lastQuickTelemetry = job.requestId
+  if (!['ready', 'needs-input', 'needs-login', 'draft-exists', 'failed', 'cancelled', 'expired'].includes(job.phase)) return
+  lastQuickTelemetry = job
+  quickTelemetryRequest = ''
+  const outcome = job.phase === 'ready' ? 'success' : job.phase === 'cancelled' ? 'cancelled' : 'failed'
+  if (job.delivered && (job.browser === 'edge' || job.browser === 'brave')) telemetry?.record('feature_used', { feature: job.browser === 'edge' ? 'quick_apply_edge' : 'quick_apply_brave', outcome })
   const source = db?.isOpen ? getProjectById(db, job.projectId)?.source : null
-  if (source === 'mostaql' || source === 'nafezly') telemetry?.record('quick_apply_result', { source, outcome: job.phase === 'ready' ? 'success' : job.phase === 'cancelled' ? 'cancelled' : 'failed', error: quickApplyTelemetryError(job.phase, job.error), duration: durationBucket(Date.now() - quickTelemetryStarted) })
+  if (source === 'mostaql' || source === 'nafezly') telemetry?.record('quick_apply_result', { source, outcome, error: quickApplyTelemetryError(job.phase, job.error), duration: durationBucket(Date.now() - quickTelemetryStarted) })
 }
 const activationScheme = notificationScheme(IS_PACKAGED)
 let notificationBoot = process.argv.some(arg => /^-+embedding$/i.test(arg) || !!parseNotificationActivation(arg, activationScheme))
@@ -447,7 +432,7 @@ function loadSettings(): AppSettings {
 }
 
 function saveSettings(s: AppSettings): void {
-  if(s.quickApply.enabled&&!extension?.available())s={...s,quickApply:{...s.quickApply,enabled:false}}
+  if(s.quickApply.enabled&&!extension?.available(extension.browser(s.extensionBrowser)))s={...s,quickApply:{...s.quickApply,enabled:false}}
   // Persist first: a failed write must not change live settings or cancel work.
   if (db) setSettingRaw(db, 'app', JSON.stringify(s))
   publishSettings(s)
@@ -459,9 +444,10 @@ function publishSettings(s: AppSettings): void {
   telemetry?.language(s.language)
   applyMonitoringSettings(previous, s)
   kaf?.settingsChanged()
-  if(!s.quickApply.enabled){quickAssistant?.cancel();extension?.cancel()}
+  if(!s.quickApply.enabled||previous.extensionBrowser!==s.extensionBrowser){quickAssistant?.cancel();extension?.cancel()}
   applyAutoStart()
   broadcast(IPC.settingsChanged, s)
+  if (previous.extensionBrowser !== s.extensionBrowser) extensionChanged()
   updateTray()
   if (previous.language !== s.language) updateAppMenu()
 }
@@ -816,7 +802,7 @@ async function flushPending(batchKeyForGap: string | null): Promise<void> {
         }
         if (!settings.mostaqlEnabled || !settings.mostaqlNotificationsEnabled || paused) return false
         const v = evaluateFilter(toFilterable(p), settings.notifyFilter)
-        return v === 'match' || (!p.categoryConfirmed && settings.notifyUncertainCategory && v === 'uncertain')
+        return v === 'match' || (settings.notifyUncertainCategory && v === 'uncertain')
       },
       onBeep: () => { if (notificationAllowed() && settings.soundEnabled) { testHarness?.record('beep', true); win?.webContents.send(IPC.playBeep) } }
     }
@@ -1124,7 +1110,7 @@ function sweepUncertain(nowMs: number): number[] {
   if (settings.mostaqlEnabled && settings.mostaqlNotificationsEnabled && settings.notifyUncertainCategory && settings.notificationsEnabled) {
     for (const pid of expired) {
       const p = getProjectById(db, pid)
-      if (p && !p.categoryConfirmed && !getUserState(db, pid).hiddenAt && evaluateFilter(toFilterable(p), settings.notifyFilter) === 'uncertain') toNotify.push(pid)
+      if (p && !getUserState(db, pid).hiddenAt && evaluateFilter(toFilterable(p), settings.notifyFilter) === 'uncertain') toNotify.push(pid)
     }
     if (toNotify.length > 0) createPendingEvents(db, toNotify, 'new_project', new Date().toISOString())
   }
@@ -1335,26 +1321,20 @@ const enrichQueue = new EnrichmentQueue({
     }
     if (data?.facts) saveFetchedFacts(db, projectId, data.facts, nowIso)
     else if (data) markFacts(db, projectId, 'failed', 'metadata-unavailable', nowIso)
-    const deadline = uncertainWaits.get(projectId)
-    if (deadline !== undefined) {
-      if (nowMs <= deadline) {
-        // Re-evaluate CURRENT rules; a late non-match stays silent.
-        const verdict = evaluateLateProject(db, projectId, settings, nowIso)
-        if (verdict === 'notify') {
-          uncertainWaits.delete(projectId)
-          deleteClassificationWait(db, projectId)
-          lastRecovering = false
-          void trackWork(flushNotifications(null).then(() => emitProjects([projectId], [projectId])))
-          return
-        }
-      } else {
-        uncertainWaits.delete(projectId)
-        deleteClassificationWait(db, projectId)
-      }
-    }
-    emitProjects([], [projectId])
+    if (!notifyAfterMetadata(projectId, nowMs)) emitProjects([], [projectId])
   }
 })
+
+function notifyAfterMetadata(projectId: number, nowMs: number): boolean {
+  const deadline = uncertainWaits.get(projectId)
+  if (!db || deadline === undefined || nowMs > deadline) return false
+  if (evaluateLateProject(db, projectId, settings, new Date(nowMs).toISOString()) !== 'notify') return false
+  uncertainWaits.delete(projectId)
+  deleteClassificationWait(db, projectId)
+  lastRecovering = false
+  void trackWork(flushNotifications(null).then(() => emitProjects([projectId], [projectId])))
+  return true
+}
 
 // ---------------------------------------------------------------- full details
 
@@ -1382,7 +1362,7 @@ const detailsFetcher = new DetailsFetcher(() => db, {
       budgetMax: data.budgetMax ?? p.budgetMax, currency: data.currency ?? p.currency,
       budgetRaw: data.budgetRaw ?? p.budgetRaw, status: 'ready'
     }, new Date().toISOString())
-    emitProjects([], [projectId])
+    if (!notifyAfterMetadata(projectId, Date.now())) emitProjects([], [projectId])
   },
   onTransportFailure: detailTransportFailure,
   onSettled: (projectId: number) => emitDetails([projectId])
@@ -1979,8 +1959,13 @@ function registerIpc(): void {
   const proposalId = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0
   const proposalNotes = (value: unknown): value is string => typeof value === 'string' && value.length <= 2000
   ipcMain.handle(IPC.getExtensionStatus,event=>mainSender(event)?extensionSnapshot():null)
-  ipcMain.handle(IPC.featureUsed, (event, feature: unknown) => {
-    if (!mainSender(event) || !isRendererFeature(feature)) return { ok: false, error: 'bad-request' }
+  ipcMain.handle(IPC.featureUsed, (event, feature: unknown, surface: unknown) => {
+    if (!mainSender(event)) return { ok: false, error: 'bad-request' }
+    if (feature === 'project_type_filter') {
+      if (surface !== 'list' && surface !== 'alerts') return { ok: false, error: 'bad-request' }
+      if (measuredProjectTypeFilters.has(surface)) return { ok: true }
+      measuredProjectTypeFilters.add(surface)
+    } else if (!isRendererFeature(feature)) return { ok: false, error: 'bad-request' }
     telemetry?.record('feature_used', { feature, outcome: 'success' })
     return { ok: true }
   })
@@ -2007,8 +1992,8 @@ function registerIpc(): void {
       if(v.action==='prepare'){await extension.prepare();return {ok:true}}
       if(v.action==='folder'){const error=await shell.openPath(extension.setup.folder);return {ok:!error}}
       if(v.action==='copy-path'){clipboard.writeText(extension.setup.folder);return {ok:true}}
-      if(v.action==='copy-extensions-url'){clipboard.writeText('chrome://extensions');return {ok:true}}
-      if(v.action==='chrome-extensions'){await launchChrome('chrome://extensions/');return {ok:true}}
+      if(v.action==='copy-extensions-url'){clipboard.writeText(extensionsPage(extension.browser()));return {ok:true}}
+      if(v.action==='chrome-extensions'){const browser=extension.browser();await launchBrowser(browser,extensionsPage(browser));return {ok:true}}
       if(v.action==='cancel'){extension.cancel();return {ok:true}}
       if(v.action==='approve'&&nonce(v.id)&&typeof v.code==='string'&&typeof v.label==='string')return {ok:extension.approve(v.id,v.code,v.label)}
       if(v.action==='select'&&nonce(v.id)){quickAssistant?.cancel();return {ok:extension.select(v.id)}}
@@ -2167,12 +2152,12 @@ function registerIpc(): void {
   ipcMain.handle(IPC.updateSettings, (_e, patch: AppSettingsPatch) => {
     if (!localSender(_e)) throw new Error('untrusted-sender')
     if (patch?.quickApply !== undefined && !validQuickApply({ ...patch.quickApply, template: settings.quickApply.template })) throw new Error('invalid-quick-apply-settings')
-    if(patch?.quickApply?.enabled&&!extension?.available())throw Error('extension-not-paired')
     const next = mergeSettings(settings, patch ?? {})
+    if(patch?.quickApply?.enabled&&!extension?.available(extension.browser(next.extensionBrowser)))throw Error('extension-not-paired')
     saveSettings(next)
     compactWin?.setAlwaysOnTop(next.ui.compactAlwaysOnTop)
     emitHealth()
-    return next
+    return settings
   })
   ipcMain.handle(IPC.getHealth, () => snapshotHealth())
   ipcMain.handle(IPC.getKhamsatHealth, () => snapshotKhamsatHealth())
@@ -2533,7 +2518,7 @@ function registerIpc(): void {
     const limit = Math.min(200, Math.max(1, Math.floor(v.limit as number) || 50))
     const offset = Math.min(10_000_000, Math.max(0, Math.floor(Number(v.offset)) || 0))
     const ceilingId = Number.isSafeInteger(v.window?.ceilingId) && Number(v.window?.ceilingId) >= 0 ? Number(v.window?.ceilingId) : undefined
-    if (def.categoryFilter.mode === 'selected' || def.budgetMin !== null || def.budgetMax !== null || !def.includeUnknownBudget) {
+    if (def.categoryFilter.mode === 'selected' || def.categoryFilter.projectType === 'fixed' || def.categoryFilter.projectType === 'recurring' || def.budgetMin !== null || def.budgetMax !== null || !def.includeUnknownBudget) {
       const ids = getUnenrichedNewIds(db, 50).slice(0, 5)
       markEnrichmentPending(db, ids)
       for (const id of ids) { const p = getProjectById(db, id); if (p) enrichQueue.enqueue(id, p.url) }
@@ -2817,7 +2802,7 @@ async function boot(): Promise<void> {
   if (testHarness && existsSync(join(app.getPath('userData'), 'startup-failure.json'))) throw Error('synthetic startup failure')
   telemetry = new TelemetryService({ root: app.getPath('userData'), entry: telemetryWorkerEntry(__dirname), version: APP_VERSION, language: settings.language, device: deviceContext(process.platform, osRelease(), process.getSystemVersion(), process.arch), config: telemetryConfig(IS_PACKAGED, !!testHarness), fixture: !!testHarness && existsSync(join(app.getPath('userData'), 'telemetry-fixture.json')), changed: () => { if (telemetry && !quitRequested) { syncAnalyticsAccess(); broadcast(IPC.analyticsChanged, telemetry.status()) } } })
   telemetry.start(notificationBoot)
-  aiService = new AiService(db, app.getPath('userData'), testHarness?.aiFetchImpl, auditUi, result => telemetry?.record('proposal_result', result))
+  aiService = new AiService(db, app.getPath('userData'), testHarness?.aiFetchImpl ?? systemFetch, auditUi, result => telemetry?.record('proposal_result', result))
   cleanupNotificationActivations(db)
   notificationCleanupTimer = setInterval(() => { if (!quitRequested && db?.isOpen) cleanupNotificationActivations(db) }, 60 * 60 * 1000)
   notificationCleanupTimer.unref()
@@ -2833,11 +2818,11 @@ async function boot(): Promise<void> {
   }
   try{
     const profile=app.getPath('userData'), requestedHostsDir=process.env['RASED_TEST_NATIVE_HOSTS_DIR']
-    const testNativeHostsDir=testHarness&&process.platform!=='win32'
+    const testNativeHostsDir=testHarness
       ? requestedHostsDir&&isAbsolute(requestedHostsDir)&&insideTestProfile(profile,join(requestedHostsDir,'host.json'))
         ? requestedHostsDir : join(profile,'NativeMessagingHosts')
       : undefined
-    extension=new ExtensionBroker(db,join(app.getPath('userData'),'chrome-link'),IS_PACKAGED?process.resourcesPath:join(__dirname,'../../resources'),()=>applicationAccessAllowed() ? settings : { ...settings, quickApply: { ...settings.quickApply, enabled: false } },extensionChanged,()=>launchChrome(),testHarness?'com.rased.quick_apply_integration':undefined,testNativeHostsDir)
+    extension=new ExtensionBroker(db,join(app.getPath('userData'),'chrome-link'),IS_PACKAGED?process.resourcesPath:join(__dirname,'../../resources'),()=>applicationAccessAllowed() ? settings : { ...settings, quickApply: { ...settings.quickApply, enabled: false } },extensionChanged,launchBrowser,testHarness?'com.rased.quick_apply_integration':undefined,testNativeHostsDir)
     await extension.start()
   }catch{extension?.dispose();extension=null;auditUi('extension-bridge-unavailable')}
   if(extension&&aiService)quickAssistant=new QuickAssistant(db,aiService,extension,applicationAccessAllowed,extensionChanged)
@@ -2858,7 +2843,7 @@ async function boot(): Promise<void> {
   for (const [id, deadline] of uncertainWaits) {
     if (deadline > Date.now()) {
       const p = getProjectById(db, id)
-      if (p && !p.categoryConfirmed) enrichQueue.enqueue(id, p.url)
+      if (p && evaluateFilter(toFilterable(p), settings.notifyFilter) === 'uncertain') enrichQueue.enqueue(id, p.url)
     }
   }
   if (!getSettingRaw(db, 'app')) saveSettings(settings)
@@ -3131,7 +3116,9 @@ function applySettingsImport(mode: unknown, applyStartup: boolean): ImportSummar
   const d: Db = db
   const currentIds = new Set(listSavedFilters(d).map((f) => f.id))
   const transfer = { ...cached, settings: { ...cached.settings } }
-  if (transfer.settings.quickApply?.enabled && !extension?.available()) transfer.settings.quickApply = { ...transfer.settings.quickApply, enabled: false }
+  const browserChoice = transfer.settings.extensionBrowser ?? settings.extensionBrowser
+  const quickApply = transfer.settings.quickApply ?? settings.quickApply
+  if (quickApply.enabled && !extension?.available(extension.browser(browserChoice))) transfer.settings.quickApply = { ...quickApply, enabled: false }
   let next: AppSettings
   quickAssistant?.cancel()
   try { next = importSettings(d, settings, transfer, mode, applyStartup) } catch { return { ok: false, error: 'write-failed' } }
@@ -3141,9 +3128,10 @@ function applySettingsImport(mode: unknown, applyStartup: boolean): ImportSummar
   settings = next
   applyMonitoringSettings(previous, next)
   kaf?.settingsChanged()
-  if (!next.quickApply.enabled) extension?.cancel()
+  if (!next.quickApply.enabled || previous.extensionBrowser !== next.extensionBrowser) extension?.cancel()
   applyAutoStart()
   broadcast(IPC.settingsChanged, next)
+  if (previous.extensionBrowser !== next.extensionBrowser) extensionChanged()
   broadcast(IPC.settingsImported, next)
   updateTray()
   compactWin?.setAlwaysOnTop(next.ui.compactAlwaysOnTop)

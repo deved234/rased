@@ -90,6 +90,24 @@ describe('pipeline', () => {
     expect(getSourceState(db, 'mostaql').consecutiveFailures).toBe(1)
   })
 
+  it('waits for the Mostaql type on RSS arrivals and checks it with the current category rules', () => {
+    applySuccessfulCycle(db, normalizeItems(raw(['1'])).valid, ctx({ firstCycleOfRun: true }))
+    const settings = defaultSettings()
+    settings.notifyFilter = { ...settings.notifyFilter, projectType: 'recurring', mode: 'selected', categories: ['design'] }
+    const out = applySuccessfulCycle(db, normalizeItems(raw(['1', '2', '3'])).valid, ctx({ settings }))
+    const [fixed, recurring] = out.insertedIds
+    expect(out.notifyProjectIds).toEqual([])
+    expect([...out.uncertainWaits.keys()]).toEqual(out.insertedIds)
+    db.prepare("UPDATE projects SET category_slug='design', category_confirmed=1 WHERE id IN (?,?)").run(fixed!, recurring!)
+    expect(evaluateLateProject(db, recurring!, settings, ctx().nowIso)).toBe('silent')
+    const saveType = db.prepare('UPDATE projects SET project_type=? WHERE id=?')
+    saveType.run('fixed', fixed!)
+    saveType.run('recurring', recurring!)
+    expect(evaluateLateProject(db, fixed!, settings, ctx().nowIso)).toBe('silent')
+    expect(evaluateLateProject(db, recurring!, settings, ctx().nowIso)).toBe('notify')
+    expect(listEventsByStatus(db, 'pending')).toHaveLength(1)
+  })
+
   it('holds uncertain-category projects for enrichment instead of generic pings', () => {
     applySuccessfulCycle(db, normalizeItems(raw(['1'])).valid, ctx({ firstCycleOfRun: true }))
     const s = defaultSettings()

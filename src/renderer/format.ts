@@ -1,3 +1,4 @@
+import type { RenewalPeriod } from '@shared/projectFacts.js'
 import { STRINGS, fmt, type Lang } from './i18n.js'
 
 export function timeAgo(iso: string | null, lang: Lang): string {
@@ -38,4 +39,20 @@ export function budgetLabel(min: number | null, max: number | null): string | nu
   if (min !== null && max !== null) return min === max ? `$${f(min)}` : `$${f(min)} – $${f(max)}`
   const one = (min ?? max) as number
   return `$${f(one)}`
+}
+
+export function perPeriodBudget(budget: string | null, period: RenewalPeriod | null | undefined, lang: Lang): string | null {
+  const units = lang === 'ar'
+    ? { week: 'أسبوع', month: 'شهر', quarter: '3 أشهر' }
+    : { week: 'week', month: 'month', quarter: '3 months' }
+  const unit = period ? units[period] : lang === 'ar' ? 'فترة' : 'period'
+  return budget && `${budget} / ${unit}`
+}
+
+export function renewalLabel(period: RenewalPeriod | null | undefined, raw: string | null | undefined, lang: Lang): string | null {
+  if (!period) return raw ?? null
+  const labels = lang === 'ar'
+    ? { week: 'يتجدد كل أسبوع', month: 'يتجدد كل شهر', quarter: 'يتجدد كل 3 أشهر' }
+    : { week: 'Renews weekly', month: 'Renews monthly', quarter: 'Renews every 3 months' }
+  return labels[period]
 }

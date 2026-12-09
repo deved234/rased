@@ -1,5 +1,6 @@
 /// <reference types="chrome" />
 import { EXTENSION_VERSION, PROTOCOL_VERSION, record, nonce, secret, validPrepare, projectDestination, type PrepareJob } from '../../src/shared/extension/protocol.js'
+import type { ExtensionBrowser } from '../../src/shared/extension/browsers.js'
 declare const __HOST_NAME__:string
 let port:chrome.runtime.Port|null=null
 let state:{status:string;code?:string;expiresAt?:number;language?:string;error?:string}={status:'disconnected'}
@@ -7,6 +8,12 @@ let active:{job:PrepareJob;tabId:number;delivered:boolean;timer:ReturnType<typeo
 let connecting=false
 const random=(size:number)=>Array.from(crypto.getRandomValues(new Uint8Array(size)),b=>b.toString(16).padStart(2,'0')).join('')
 function send(value:unknown):void {try{port?.postMessage(value)}catch{ /* reconnect alarm */ }}
+function detectBrowser(): ExtensionBrowser {
+  const info = navigator as Navigator & { brave?: unknown; userAgentData?: { brands: readonly { brand: string }[] } }
+  if (info.brave) return 'brave'
+  if (info.userAgentData?.brands.some(({ brand }) => brand === 'Microsoft Edge')) return 'edge'
+  return 'chrome'
+}
 async function connect():Promise<void> {
   if(port||connecting)return
   connecting=true
@@ -17,7 +24,7 @@ async function connect():Promise<void> {
     port=chrome.runtime.connectNative(__HOST_NAME__)
     port.onDisconnect.addListener(()=>{state={status:'disconnected',error:chrome.runtime.lastError?.message?.slice(0,160)};port=null;stop();void chrome.alarms.create('reconnect',{delayInMinutes:0.5})})
     port.onMessage.addListener(message=>{void receive(message).catch(()=>{stop();state={status:'error',error:'bridge-message-failed'}})})
-    send({type:'hello',clientId,token:secret(storage.token)?storage.token:null,version:EXTENSION_VERSION,protocol:PROTOCOL_VERSION})
+    send({type:'hello',clientId,token:secret(storage.token)?storage.token:null,version:EXTENSION_VERSION,protocol:PROTOCOL_VERSION,browser:detectBrowser()})
   }catch{state={status:'disconnected',error:'native-host-unavailable'};port=null}
   finally{connecting=false}
 }

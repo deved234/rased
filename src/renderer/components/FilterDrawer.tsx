@@ -1,3 +1,4 @@
+import { ProjectTypeSelect } from './ProjectType.js'
 import React from 'react'
 import { rased } from '../api.js'
 import { KNOWN_CATEGORIES } from '@shared/categories.js'
@@ -133,7 +134,7 @@ export function FilterDrawer({
           <label htmlFor="filter-field-1">{t.filterSource}</label>
           <select id="filter-field-1" className="select" value={def.source} onChange={(e) => {
             const source = e.target.value as FilterDefinition['source']
-            setDef(source === 'khamsat' || source === 'nafezly' || source === 'kaf' ? { ...def, source, categoryFilter: { ...def.categoryFilter, mode: 'all', categories: [] }, ...(source === 'kaf' ? {} : { budgetMin: null, budgetMax: null, includeUnknownBudget: true }) } : { ...def, source })
+            setDef(source === 'khamsat' || source === 'nafezly' || source === 'kaf' ? { ...def, source, categoryFilter: { ...def.categoryFilter, mode: 'all', categories: [], projectType: 'all' }, ...(source === 'kaf' ? {} : { budgetMin: null, budgetMax: null, includeUnknownBudget: true }) } : { ...def, source })
           }}>
             <option value="all">{lang === 'ar' ? 'كل المصادر' : 'All sources'}</option>
             <option value="mostaql">{t.sourceMostaql}</option>
@@ -142,6 +143,9 @@ export function FilterDrawer({
             <option value="kaf">{t.sourceKaf}</option>
           </select>
         </div>
+        {(def.source === 'mostaql' || def.source === 'all') && (
+          <ProjectTypeSelect lang={lang} value={def.categoryFilter.projectType} onChange={projectType => setDef({ ...def, categoryFilter: { ...def.categoryFilter, projectType } })} />
+        )}
         <p className="hint">{lang === 'ar' ? 'البحث في العنوان والمقتطف والمهارات والوصف المحفوظ على جهازك. لا يحمّل البحث وصف كل مشروع من المنصة. فلتر المجالات خاص بمستقل.' : 'Search titles, excerpts, skills and descriptions already cached on this device. Searching does not fetch every description. Category filters apply to Mostaql.'}</p>
         <div className="set-row"><label>{lang === 'ar' ? 'البحث في ملاحظاتي' : 'Search my notes'}</label><Toggle checked={def.searchInNotes} onChange={searchInNotes => setDef({ ...def, searchInNotes })} label={lang === 'ar' ? 'البحث في ملاحظاتي' : 'Search my notes'} /></div>
         <div className="set-row"><label>{lang === 'ar' ? 'البحث في مسودات عروضي' : 'Search my proposal drafts'}</label><Toggle checked={def.searchInDrafts} onChange={searchInDrafts => setDef({ ...def, searchInDrafts })} label={lang === 'ar' ? 'البحث في مسودات عروضي' : 'Search my proposal drafts'} /></div>

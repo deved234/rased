@@ -1,6 +1,5 @@
 import { createConnection } from 'node:net'
 import { createHash } from 'node:crypto'
-import { spawnSync } from 'node:child_process'
 // Real Electron, preload, React, Windows encryption and SQLite; synthetic API
 // transport only, gated by testHarness's newly marked TEMP profile.
 import assert from 'node:assert/strict'
@@ -121,6 +120,7 @@ try {
   check('missing extension prevents a paid standing request', (await ev('window.rased.quickApplyAssistant(1)')).error==='not-ready')
   if (process.platform === 'win32') {
     // Quick Apply and its named-pipe bridge are Windows-only in this release.
+    await ev('window.rased.updateSettings({extensionBrowser:"chrome"})')
     check('test extension files prepared', (await ev('window.rased.extensionAction({action:"prepare"})')).ok)
     const root=join(profile,'chrome-link'),token=readFileSync(join(root,'bridge-token'),'utf8'),pipe='\\\\.\\pipe\\rased-extension-'+createHash('sha256').update(root).digest('hex').slice(0,24)
     const messages=[];let buffer=Buffer.alloc(0)
@@ -136,7 +136,8 @@ try {
     assert.ok(proof,'Broker challenge must authenticate')
     send(proof)
     await eventually(()=>messages.some(m=>m.type==='bridge-ready'))
-    send({type:'hello',clientId:'d'.repeat(32),token:null,version:'0.1.0',protocol:1});await eventually(()=>messages.some(m=>m.type==='unpaired'));send({type:'pair-request'})
+    const {extensionVersion}=await ev('window.rased.getExtensionStatus()')
+    send({type:'hello',clientId:'d'.repeat(32),token:null,version:extensionVersion,protocol:1,browser:'chrome'});await eventually(()=>messages.some(m=>m.type==='unpaired'));send({type:'pair-request'})
     const pending=await eventually(()=>ev('window.rased.getExtensionStatus()'),v=>v.pairing.length===1),pair=pending.pairing[0]
     check('AI test profile paired', (await ev(`window.rased.extensionAction(${JSON.stringify({action:'approve',id:pair.id,code:pair.code,label:'Synthetic AI profile'})})`)).ok)
     await ev('(async()=>{const {set}=await window.rased.getProfileSet();set.profiles.find(p=>p.id===set.defaultId).quickTemplate="Synthetic template";return window.rased.saveProfileSet(set)})()')
@@ -208,7 +209,4 @@ try {
   console.log(`\n${passed} AI integration checks passed. Network simulated; no live provider authentication claimed. Profile: ${profile}`)
 } finally {
   bridgeSocket?.destroy(); db.close(); if (child) await stopApp(child)
-  const key='HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\com.rased.quick_apply_integration'
-  const entry=spawnSync('reg.exe',['query',key,'/ve'],{encoding:'utf8',windowsHide:true})
-  if(entry.stdout?.includes(join(profile,'chrome-link','bridge','native-host.json')))spawnSync('reg.exe',['delete',key,'/f'],{windowsHide:true})
 }

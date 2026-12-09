@@ -211,7 +211,7 @@ export class KafController {
           upsertProjectDetails(db, id, { text: data.text, provenance: data.truncated ? 'truncated' : 'full', fetchedAt: new Date(this.now()).toISOString(), status: 'ready', errorCode: null })
         })
         const current = getProjectById(db, id)!
-        saveFetchedFacts(db, id, { budgetMin: data.budgetRaw ? data.budgetMin : current.budgetMin, budgetMax: data.budgetRaw ? data.budgetMax : current.budgetMax, budgetRaw: data.budgetRaw ?? current.budgetRaw, currency: data.budgetRaw ? data.budgetMin !== null ? 'USD' : null : current.currency, durationDays: data.durationDays, durationRaw: data.durationRaw })
+        saveFetchedFacts(db, id, { budgetMin: data.budgetRaw ? data.budgetMin : current.budgetMin, budgetMax: data.budgetRaw ? data.budgetMax : current.budgetMax, budgetRaw: data.budgetRaw ?? current.budgetRaw, currency: data.budgetRaw ? data.budgetMin !== null ? 'USD' : null : current.currency, durationDays: data.durationDays, durationRaw: data.durationRaw, projectType: null, renewEvery: null, renewRaw: null })
         this.deps.projects([], [id])
       } catch (error) {
         if (this.closed || this.deps.db() !== db) return

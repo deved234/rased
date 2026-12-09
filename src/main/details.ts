@@ -152,9 +152,9 @@ export class DetailsFetcher {
       const nowIso = new Date(this.deps.nowMs()).toISOString()
       if (res.ok && res.html) {
         const metadata = parseDetail(res.html)
-        this.deps.onMetadata?.(projectId, metadata)
         if (metadata.facts) saveFetchedFacts(db, projectId, metadata.facts, nowIso)
         else markFacts(db, projectId, 'failed', 'metadata-unavailable', nowIso)
+        this.deps.onMetadata?.(projectId, metadata)
         const parsed = parseProjectBody(res.html)
         if (parsed.ok) {
           upsertProjectDetails(db, projectId, { text: parsed.text, provenance: parsed.truncated ? 'truncated' : 'full', fetchedAt: nowIso, status: 'ready', errorCode: null })

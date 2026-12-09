@@ -300,6 +300,7 @@ export function App(): React.ReactElement {
               setSearchInput(def.search)
               setSearch(def.search)
               void patchSettings({ displayQuery: def })
+              if (def.categoryFilter.projectType && def.categoryFilter.projectType !== 'all') void rased.featureUsed('project_type_filter', 'list').catch(() => {})
               go({ name: 'projects' })
             }}
           />

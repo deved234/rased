@@ -3,7 +3,7 @@ import { rased } from '../api.js'
 import { defaultFilterDefinition, type ProjectWithUser } from '@shared/types.js'
 import { STRINGS } from '../i18n.js'
 import { applyUiPrefs, useHealth, useKhamsatHealth, useNafezlyHealth, useKafHealth, useNow, useSettings } from '../hooks.js'
-import { timeAgo } from '../format.js'
+import { budgetLabel, perPeriodBudget, timeAgo } from '../format.js'
 import { Icon } from '../components/Icon.js'
 import { WatchButton } from '../components/WatchButton.js'
 import { overallDot, overallText } from '../components/shell.js'
@@ -83,6 +83,10 @@ export function CompactView(): React.ReactElement {
             </h3>
             <div className="meta">
               <span className="tag">{sourceName(p.source, lang)}</span>
+              {p.projectType === 'recurring' && <>
+                <span className="tag">{t.projectTypeRecurring}</span>
+                <span dir="ltr" className="num">{perPeriodBudget(budgetLabel(p.budgetMin, p.budgetMax) ?? p.budgetRaw, p.renewEvery, lang)}</span>
+              </>}
               {p.source === 'kaf' && <span className="tag">{platformStatusName(p.platformStatus, lang)}</span>}
               <span>
                 {timeAgo(p.publishedAt ?? p.firstSeenAt, lang)}

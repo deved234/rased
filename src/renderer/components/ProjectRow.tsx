@@ -4,7 +4,7 @@ import { WatchButton } from './WatchButton.js'
 import { categoryDisplay } from '@shared/categories.js'
 import type { ProjectWithUser } from '@shared/types.js'
 import { STRINGS, type Lang } from '../i18n.js'
-import { budgetLabel, timeAgo } from '../format.js'
+import { budgetLabel, perPeriodBudget, timeAgo } from '../format.js'
 import { Icon } from './Icon.js'
 import { openOnSource, platformStatusName, sourceName } from '../sourceCopy.js'
 
@@ -33,7 +33,9 @@ export function ProjectRow({
   onOpenExternal: () => void
 }): React.ReactElement {
   const t = STRINGS[lang]
-  const budget = budgetLabel(p.budgetMin, p.budgetMax)
+  const recurring = p.projectType === 'recurring'
+  const baseBudget = budgetLabel(p.budgetMin, p.budgetMax)
+  const budget = recurring ? perPeriodBudget(baseBudget ?? p.budgetRaw, p.renewEvery, lang) : baseBudget
   const onKey = (e: React.KeyboardEvent): void => {
     if (e.target !== e.currentTarget) return // inner buttons handle their own keys
     e.stopPropagation()
@@ -60,6 +62,7 @@ export function ProjectRow({
         <div className="meta opportunity-meta">
           <span className="tag">{sourceName(p.source, lang)}</span>
           {p.source === 'kaf' && <span className="tag" title={lang === 'ar' ? 'حالة المشروع على كاف' : 'Project status on KAF'}>{platformStatusName(p.platformStatus, lang)}</span>}
+          {recurring && <span className="tag">{t.projectTypeRecurring}</span>}
           {isNew && <span className="tag fresh">{t.newBadge}</span>}
           {!p.readAt && !isNew && <span className="tag fresh">{t.unreadBadge}</span>}
           <span title={p.publishedAt ?? p.firstSeenAt}>{p.publishedAt ? t.publishedAt : t.discoveredAt}: {timeAgo(p.publishedAt ?? p.firstSeenAt, lang)}</span>

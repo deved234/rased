@@ -1,6 +1,6 @@
 # شروط الاستخدام
 
-2026-12-04 · RASED · david atef
+2026-12-10 · RASED · david atef
 
 ## شرط إحصائيات النسخة المهيأة
 
@@ -16,7 +16,7 @@
 
 ## قالب التقديم السريع
 
-يمكنك حفظ نص العرض وموضع السعر داخل الميزانية والأيام الإضافية محليًا. تعمل التعبئة الاختيارية عبر إضافة Chrome محلية مرتبطة براصد لمستقل ونفذلي فقط. تحتاج تثبيت الإضافة يدويًا وربط بروفايل برمز مطابق. تجهز القالب أو المسودة المحفوظة والسعر والمدة وتترك زر تقديم العرض لك؛ راجع المعلومات بنفسك. خمسات غير مشمول. حفظ القالب لا يقدم عرضًا ولا يرسل النص لأي موفر ذكاء اصطناعي. شروط المنصات تظل واجبة.
+يمكنك حفظ نص العرض وموضع السعر داخل الميزانية والأيام الإضافية محليًا. تعمل التعبئة الاختيارية عبر إضافة محلية مرتبطة براصد في Google Chrome أو Microsoft Edge أو Brave، لمستقل ونفذلي فقط. تحتاج تثبيت الإضافة يدويًا وربط بروفايل برمز مطابق. تجهز القالب أو المسودة المحفوظة والسعر والمدة وتترك زر تقديم العرض لك؛ راجع المعلومات بنفسك. خمسات غير مشمول. حفظ القالب لا يقدم عرضًا ولا يرسل النص لأي موفر ذكاء اصطناعي. شروط المنصات تظل واجبة.
 
 ## وظيفة البرنامج
 
@@ -36,7 +36,7 @@
 
 ## مساعد العروض
 
-يمكنك طلب مسودة لمشروع مستقل أو نفذلي أو كاف من Gemini (Google) أو OpenAI أو Claude (Anthropic)، بمفتاحك واختيار موديل، بعد معاينة البيانات والموافقة لكل طلب يدوي، أو بنقرة التقديم السريع بمساعد العروض بعد تفعيل موافقة دائمة اختيارية للمزوّد والموديل والمفتاح الحاليين يمكن سحبها من الإعدادات. تُعاد استخدام مسودة المشروع المحفوظة دون توليد؛ راجعها وقدّمها بنفسك على المنصة (التجهيز في Chrome لمستقل ونفذلي فقط). راجع المسودة وعدّلها قبل تقديمها بنفسك؛ قد تتضمن أخطاء أو وعودًا غير مدعومة. لا يقدم راصد عروضًا آليًا. استخدام API يخضع لشروط الشركة المختارة وصلاحيات حسابك والمنطقة والتكلفة؛ لا تمنح الميزة حقوقًا إضافية في محتوى المشاريع. شروط Gemini: https://ai.google.dev/gemini-api/terms ؛ شروط OpenAI: https://openai.com/policies/services-agreement/ ؛ شروط Anthropic: https://www.anthropic.com/legal/commercial-terms . يستخدم التوليد اليدوي الملف المهني الذي تختاره، ويستخدم التوليد بالموافقة الدائمة ملفك الافتراضي.
+يمكنك طلب مسودة لمشروع مستقل أو نفذلي أو كاف من Gemini (Google) أو OpenAI أو Claude (Anthropic)، بمفتاحك واختيار موديل، بعد معاينة البيانات والموافقة لكل طلب يدوي، أو بنقرة التقديم السريع بمساعد العروض بعد تفعيل موافقة دائمة اختيارية للمزوّد والموديل والمفتاح الحاليين يمكن سحبها من الإعدادات. تُعاد استخدام مسودة المشروع المحفوظة دون توليد؛ راجعها وقدّمها بنفسك على المنصة (التجهيز في المتصفح لمستقل ونفذلي فقط). راجع المسودة وعدّلها قبل تقديمها بنفسك؛ قد تتضمن أخطاء أو وعودًا غير مدعومة. لا يقدم راصد عروضًا آليًا. استخدام API يخضع لشروط الشركة المختارة وصلاحيات حسابك والمنطقة والتكلفة؛ لا تمنح الميزة حقوقًا إضافية في محتوى المشاريع. شروط Gemini: https://ai.google.dev/gemini-api/terms ؛ شروط OpenAI: https://openai.com/policies/services-agreement/ ؛ شروط Anthropic: https://www.anthropic.com/legal/commercial-terms . يستخدم التوليد اليدوي الملف المهني الذي تختاره، ويستخدم التوليد بالموافقة الدائمة ملفك الافتراضي.
 
 ## الترخيص والمسؤولية
 
@@ -50,7 +50,7 @@
 
 # Terms of use
 
-2026-12-04 · RASED · david atef
+2026-12-10 · RASED · david atef
 
 ## Configured distribution analytics requirement
 
@@ -66,7 +66,7 @@ Watching reads a project's public page periodically and does not guarantee detec
 
 ## Saved quick-apply template
 
-You can save a proposal template, budget position and extra days locally. Optional form filling uses a locally paired Chrome extension for Mostaql and Nafezly only; Khamsat is excluded. Install the unpacked extension manually, match the pairing code, and select a profile. It fills the template or saved draft and available price/duration, leaving submission to you. Review every value yourself. Saving a template submits nothing and sends no text to an AI provider. Platform rules still apply.
+You can save a proposal template, budget position and extra days locally. Optional form filling uses a locally paired extension in Google Chrome, Microsoft Edge or Brave for Mostaql and Nafezly only; Khamsat is excluded. Install the unpacked extension manually, match the pairing code, and select a profile. It fills the template or saved draft and available price/duration, leaving submission to you. Review every value yourself. Saving a template submits nothing and sends no text to an AI provider. Platform rules still apply.
 
 ## Purpose
 
@@ -86,7 +86,7 @@ Information may be incomplete or stale and alerts may be delayed or missed. Chec
 
 ## Proposal Assistant
 
-Request a Mostaql, Nafezly or KAF draft from Google Gemini, OpenAI or Anthropic Claude using your own key and selected model after previewing and approving each manual request, or by clicking Quick Apply with Assistant using optional standing consent for the current provider, model and key. Withdraw this consent in Settings. Manual generation uses your selected freelancer profile; generation under standing consent uses your default profile. A saved project draft is reused without generation; review it and submit it yourself on the platform (Chrome preparation is Mostaql/Nafezly only). Output may contain mistakes or unsupported promises. RASED does not submit proposals automatically. API use follows the chosen provider’s account, region, cost and terms and grants no additional content rights. Gemini: https://ai.google.dev/gemini-api/terms ; OpenAI: https://openai.com/policies/services-agreement/ ; Anthropic: https://www.anthropic.com/legal/commercial-terms .
+Request a Mostaql, Nafezly or KAF draft from Google Gemini, OpenAI or Anthropic Claude using your own key and selected model after previewing and approving each manual request, or by clicking Quick Apply with Assistant using optional standing consent for the current provider, model and key. Withdraw this consent in Settings. Manual generation uses your selected freelancer profile; generation under standing consent uses your default profile. A saved project draft is reused without generation; review it and submit it yourself on the platform (browser preparation is Mostaql/Nafezly only). Output may contain mistakes or unsupported promises. RASED does not submit proposals automatically. API use follows the chosen provider’s account, region, cost and terms and grants no additional content rights. Gemini: https://ai.google.dev/gemini-api/terms ; OpenAI: https://openai.com/policies/services-agreement/ ; Anthropic: https://www.anthropic.com/legal/commercial-terms .
 
 ## License and liability
 

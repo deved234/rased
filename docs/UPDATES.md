@@ -2,7 +2,7 @@
 
 ## User flow
 
-Version **0.15.0** brings Quick Apply to macOS and Linux and adds a welcome tour; after updating, RASED replaces the Chrome helper an older version installed by itself, so a paired extension keeps working without pressing Prepare again ([0.15.0 release notes](RELEASE_0.15.0.md)). Version **0.14.0** adds macOS and Linux (beta) builds; each system updates differently (see Platforms below). Version **0.12.1** fixes Mostaql project watch, follows the Windows proxy/PAC settings (including VPNs in system-proxy mode) for monitoring, details and project watch and reads Arabic dual durations; it has no migration, analytics or legal change, so 0.12.0 can still open its database. See the [0.12.1 release notes](RELEASE_0.12.1.md). The installer is **RASED-Setup-0.12.1.exe**.
+Version **0.16.0** refreshes the RASED extension files by itself after updating; RASED then asks you to press Reload on the extension once, and until then Quick Apply keeps working on fixed-price projects ([0.16.0 release notes](RELEASE_0.16.0.md)). Version **0.15.0** brings Quick Apply to macOS and Linux and adds a welcome tour; after updating, RASED replaces the Chrome helper an older version installed by itself, so a paired extension keeps working without pressing Prepare again ([0.15.0 release notes](RELEASE_0.15.0.md)). Version **0.14.0** adds macOS and Linux (beta) builds; each system updates differently (see Platforms below). Version **0.12.1** fixes Mostaql project watch, follows the Windows proxy/PAC settings (including VPNs in system-proxy mode) for monitoring, details and project watch and reads Arabic dual durations; it has no migration, analytics or legal change, so 0.12.0 can still open its database. See the [0.12.1 release notes](RELEASE_0.12.1.md). The installer is **RASED-Setup-0.12.1.exe**.
 
 Version **0.12.0** adds project watch for Mostaql, Nafezly and KAF (Watch button, Watched projects screen, contact and status alerts, away summary). Terms and Privacy are dated 2026-11-15; analytics disclosure `2026-11-15-v5` adds watch events, so previously enabled participants accept again. Migration 11 means **0.11.0 cannot open a database upgraded by 0.12.0**; keep a pre-upgrade backup if you may go back. See the [0.12.0 release notes](RELEASE_0.12.0.md).
 
@@ -42,6 +42,11 @@ GitHub and metadata URLs use hyphenated filenames, so filename normalization can
 2. Run typecheck, lint and tests; run relevant integration checks for changed behavior. Build with `npm run dist`.
 3. Commit all source changes and push `main`. Wait for GitHub checks to pass.
 4. Run `npm run release` after authenticating `gh` to the repository. This command **publishes**, unlike `npm run dist`.
+
+Write the Telegram announcement in `docs/TELEGRAM_<version>.md` in the release PR.
+The owner approves the exact text by merging that PR.
+Publishing the release posts the approved text to `@rased_app`.
+Keep the bot token only in the GitHub repository secret `TELEGRAM_BOT_TOKEN`.
 
 The helper requires a clean checkout matching `origin/main`, checks `latest.yml` against the installer bytes, creates SHA256SUMS.txt, creates a draft release, uploads EXE/blockmap/latest.yml/checksum, checks GitHub digests and publishes only when every asset matches. `npm run release -- --dry-run` validates local artifacts and writes the checksum without changing GitHub. If upload fails, inspect the draft; do not publish an incomplete release or overwrite an already released version. A released bad version should be fixed with a higher version number.
 

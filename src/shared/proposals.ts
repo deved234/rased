@@ -1,3 +1,4 @@
+import type { ProjectContract } from './projectFacts.js'
 import type { AiProviderId } from './ai.js'
 export const GEMINI_MODEL = 'gemini-2.5-flash'
 
@@ -19,7 +20,7 @@ export interface ProposalProfile {
 
 export const emptyProposalProfile = (): ProposalProfile => ({ skills: '', experience: '', portfolio: '', tone: '', language: 'ar' })
 
-export interface ProposalPreview {
+export interface ProposalPreview extends Partial<ProjectContract> {
   projectId: number
   source: AiProposalSource
   title: string

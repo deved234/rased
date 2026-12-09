@@ -19,7 +19,11 @@ Each provider has a separate Windows-encrypted key under the local app-data dire
 
 The preview is built from data RASED already stores: a full saved detail description when one exists, otherwise the stored description or excerpt. The assistant performs no extra project fetch and does not bypass source pause, backoff or cooldown. The preview labels whether the text is full, truncated (over 15,000 characters) or an excerpt, and a missing category (common for Nafezly) is shown as absent rather than invented. KAF descriptions are the locally cached detail text.
 
+For recurring Mostaql contracts, the preview includes the known renewal period and shows the budget per period. The generation instructions ask for the deliverables in each period and omit a delivery duration. Review the proposed scope and price for a single period before submitting.
+
 Network hosts are fixed HTTPS endpoints. One generation request runs at a time; generation times out after 45 seconds and catalog loading after 15 seconds. Cancellation, changing the key or leaving the generation view prevents a late response from becoming a saved draft. There is no automatic paid retry or fallback to another company.
+
+Proposal requests follow the system proxy settings, just like monitoring.
 
 The app uses Gemini generateContent, OpenAI Responses (`store:false`) and Claude Messages. Provider retention policies still apply; `store:false` does not promise zero retention. Read [Privacy](../PRIVACY.md).
 

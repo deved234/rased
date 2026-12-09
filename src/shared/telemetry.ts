@@ -10,7 +10,8 @@ export const TELEMETRY_SUMMARIES = ['monitoring_hourly', 'notification_summary',
 export type TelemetrySummaryName = typeof TELEMETRY_SUMMARIES[number]
 export type TelemetryOutcome = 'success' | 'failed' | 'cancelled'
 const RENDERER_FEATURES = ['extension_wizard_opened', 'extension_wizard_completed', 'tour_started', 'tour_completed', 'tour_dismissed'] as const
-const FEATURES = ['bookmark', 'saved_filter', 'backup_created', 'restore_requested', 'community_channel', 'community_group', ...RENDERER_FEATURES] as const
+const FEATURES = ['bookmark', 'saved_filter', 'backup_created', 'restore_requested', 'community_channel', 'community_group', 'quick_apply_edge', 'quick_apply_brave', 'project_type_filter', ...RENDERER_FEATURES] as const
+export type ProjectTypeFilterSurface = 'list' | 'alerts'
 export type RendererFeature = typeof RENDERER_FEATURES[number]
 export function isRendererFeature(value: unknown): value is RendererFeature {
   return typeof value === 'string' && (RENDERER_FEATURES as readonly string[]).includes(value)
@@ -175,5 +176,6 @@ export function quickApplyTelemetryError(phase: string, message?: string): Quick
   if (phase === 'needs-login') return 'login_required'
   if (phase === 'draft-exists') return 'draft_exists'
   if (phase === 'expired') return 'expired'
+  if (message === 'extension-outdated') return 'other'
   return telemetryError(message ?? (phase === 'ready' ? undefined : phase))
 }

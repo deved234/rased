@@ -4,6 +4,7 @@
 // decides what 'uncertain' means (show with badge / wait 30s / optional ping).
 
 import type { CategoryFilter, Project, ProjectWithUser, FilterDefinition } from '../shared/types.js'
+import type { ProjectType } from './projectFacts.js'
 import { foldForSearch, normalizeGeneralSearch } from './searchText.js'
 export { foldForSearch } from './searchText.js'
 
@@ -15,6 +16,7 @@ export interface FilterableProject {
   skills: string[] | null
   categorySlug: string | null
   categoryConfirmed: boolean
+  projectType?: ProjectType | null
 }
 
 export function toFilterable(p: Project): FilterableProject {
@@ -23,7 +25,8 @@ export function toFilterable(p: Project): FilterableProject {
     descriptionExcerpt: p.descriptionExcerpt,
     skills: p.skills,
     categorySlug: p.categorySlug,
-    categoryConfirmed: p.categoryConfirmed
+    categoryConfirmed: p.categoryConfirmed,
+    projectType: p.projectType ?? null
   }
 }
 
@@ -62,10 +65,11 @@ export function evaluateFilter(p: FilterableProject, f: CategoryFilter): FilterV
       }
     }
   }
-  // 3. category rule
-  if (f.mode === 'all') return 'match'
-  if (!p.categorySlug || !p.categoryConfirmed) return 'uncertain'
-  return f.categories.includes(p.categorySlug) ? 'match' : 'nomatch'
+  const type = f.projectType
+  if (type && type !== 'all' && p.projectType && p.projectType !== type) return 'nomatch'
+  if (f.mode === 'selected' && p.categorySlug && p.categoryConfirmed && !f.categories.includes(p.categorySlug)) return 'nomatch'
+  if ((type && type !== 'all' && !p.projectType) || (f.mode === 'selected' && (!p.categorySlug || !p.categoryConfirmed))) return 'uncertain'
+  return 'match'
 }
 
 /** Legacy basic-field helper. Live UI matching uses the authoritative SQL engine,
@@ -73,6 +77,8 @@ export function evaluateFilter(p: FilterableProject, f: CategoryFilter): FilterV
 export function matchesDefinition(p: ProjectWithUser, d: FilterDefinition): boolean {
   if (d.source !== 'all' && p.source !== d.source) return false
   if ((p.source === 'khamsat' || p.source === 'nafezly' || p.source === 'kaf') && d.categoryFilter.mode === 'selected') return false
+  const type = d.categoryFilter.projectType
+  if (type && type !== 'all' && (p.source !== 'mostaql' || p.projectType !== type)) return false
   if (d.scope === 'hidden' ? !p.hidden : p.hidden) return false
   if (d.scope === 'saved' && !p.saved) return false
   if (d.unreadOnly && p.readAt) return false

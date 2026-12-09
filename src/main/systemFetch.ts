@@ -1,15 +1,15 @@
-// Collector requests through Chromium's network stack (Electron `net`), so Windows proxy, PAC and
-// "system proxy" VPN settings apply exactly as in the browser. Node's global fetch ignores them,
-// which made every source time out for users behind such a proxy.
+// Monitoring and proposal requests through Chromium's network stack (Electron `net`), so Windows
+// proxy, PAC and "system proxy" VPN settings apply exactly as in the browser.
 //
 // `net.fetch` cannot be used: with `redirect: 'manual'` it rejects ("Redirect was cancelled") instead
 // of returning the 3xx, and the watcher must vet every hop itself. This adapter drives `net.request`
 // in manual mode and returns a standard Response:
 // - manual: the 3xx response with its Location header; nothing is followed.
-// - follow: each hop is followed (max 20) and `response.url` is the final URL, like fetch.
+// - follow: GET and HEAD follow each hop (max 20) and expose the final URL. POST redirects reject.
 // - error: a redirect rejects.
 // Requests use a separate in-memory session (no "persist:" prefix), never send or store cookies,
-// never answer auth prompts and never use the HTTP cache. Only GET and HEAD without a body.
+// never answer auth prompts and never use the HTTP cache. Supports GET and HEAD without a body,
+// and POST with a UTF-8 string body of up to 1 MiB.
 // A body still open BODY_MAX_LIFETIME_MS after its response (a caller returned early without cancelling it,
 // or the server stalled) is errored and its request aborted, so no request stays open; undici would leave
 // that to garbage collection. Every collector deadline is far shorter (10-12 s).
@@ -17,6 +17,7 @@ import { net, session, type Session } from 'electron'
 
 export const NETWORK_PARTITION = 'rased-network'
 const MAX_FOLLOWED_REDIRECTS = 20
+const MAX_REQUEST_BODY_BYTES = 1024 * 1024
 const BODY_HIGH_WATER_MARK = 256 * 1024
 const BODY_MAX_LIFETIME_MS = 60_000
 const NULL_BODY_STATUSES = new Set([101, 103, 204, 205, 304])
@@ -59,8 +60,18 @@ export function createSystemFetch(opts: { getSession?: () => Session; bodyLifeti
         return
       }
       const method = (init.method ?? 'GET').toUpperCase()
-      if ((method !== 'GET' && method !== 'HEAD') || init.body != null) {
-        reject(new TypeError('systemFetch supports GET and HEAD without a body only'))
+      const requestBody = init.body
+      if (method === 'POST') {
+        if (typeof requestBody !== 'string') {
+          reject(new TypeError('systemFetch requires a string POST body'))
+          return
+        }
+        if (Buffer.byteLength(requestBody, 'utf8') > MAX_REQUEST_BODY_BYTES) {
+          reject(new TypeError('systemFetch POST body exceeds 1 MiB'))
+          return
+        }
+      } else if ((method !== 'GET' && method !== 'HEAD') || requestBody != null) {
+        reject(new TypeError('systemFetch supports GET and HEAD without a body or POST with a string body'))
         return
       }
       const signal = init.signal ?? null
@@ -155,7 +166,7 @@ export function createSystemFetch(opts: { getSession?: () => Session; bodyLifeti
           }
           return
         }
-        if (mode === 'error') {
+        if (mode === 'error' || method === 'POST') {
           fail(networkError(new Error('unexpected redirect')))
           return
         }
@@ -241,7 +252,12 @@ export function createSystemFetch(opts: { getSession?: () => Session; bodyLifeti
         if (!settled) fail(abortReason(signal))
       })
 
-      request.end()
+      try {
+        if (typeof requestBody === 'string') request.write(requestBody, 'utf8')
+        request.end()
+      } catch (err) {
+        fail(networkError(err))
+      }
     })
 
   return systemFetch as typeof fetch

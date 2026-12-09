@@ -53,15 +53,21 @@ export function parseProjectFacts(html: string, source: 'mostaql' | 'nafezly'): 
     area = clean.slice(contentStart, end)
   }
   let recognized = false
-  const rowValue = (label: string): string | null => {
+  const rowValue = (label: string, keepRaw = false): string | null => {
     const pattern = new RegExp(`<div\\b[^>]*class=["'][^"']*${source === 'mostaql' ? 'meta-label' : 'col-6'}[^"']*["'][^>]*>\\s*${label}\\s*<\\/div>\\s*<div\\b[^>]*>([\\s\\S]{0,700}?)<\\/div>`, 'i')
     const found = pattern.exec(area)
     if (!found) return null
     recognized = true
     const text = factText(found[1]!).slice(0, 100)
-    return /^[-–—]+$/.test(text) ? null : text || null
+    return !keepRaw && /^[-–—]+$/.test(text) ? null : text || null
   }
   let budgetRaw = rowValue('الميزانية')
+  const typeRaw = source === 'mostaql' ? rowValue('نوع المشروع') : null
+  const projectType = typeRaw === 'مبلغ ثابت' ? 'fixed' : typeRaw === 'عقد متجدد' ? 'recurring' : null
+  const renewRaw = source === 'mostaql' ? rowValue('يتجدد كل', true) : null
+  const renewal = renewRaw ? digits(renewRaw) : null
+  const renewEvery = renewal === 'أسبوع' ? 'week' : renewal === 'شهر' ? 'month'
+    : renewal === '3 أشهر' || renewal === 'ثلاثة أشهر' ? 'quarter' : null
   const durationRaw = rowValue(source === 'mostaql' ? 'مدة التنفيذ' : 'المدة المتاحة')
   // Legacy Mostaql markup and existing cached-page fixtures use this explicit marker.
   if (source === 'mostaql' && !budgetRaw) {
@@ -69,5 +75,5 @@ export function parseProjectFacts(html: string, source: 'mostaql' | 'nafezly'): 
     if (marker) { recognized = true; budgetRaw = factText(marker[1]!).slice(0, 100) || null }
   }
   if (!recognized) return null
-  return { ...parseFactBudget(budgetRaw), budgetRaw, durationRaw, durationDays: parseFactDuration(durationRaw) }
+  return { ...parseFactBudget(budgetRaw), budgetRaw, durationRaw, durationDays: parseFactDuration(durationRaw), projectType, renewEvery, renewRaw }
 }

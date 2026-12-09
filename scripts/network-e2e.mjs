@@ -1,6 +1,6 @@
 // Exercises src/main/systemFetch.ts inside real Electron against a loopback server and a fake proxy.
 // Proves: manual/follow/error redirects, headers, no cookies, decompression, streaming with cancel,
-// abort, Retry-After, null bodies, refused methods, network errors, auth prompts never answered,
+// abort, Retry-After, null bodies, bounded POST uploads, network errors, auth prompts never answered,
 // and that requests go through the session proxy while Node's global fetch does not.
 // Run: npm run test:network        (add --live to also check https://mostaql.com/go/<id> once)
 import { build } from 'esbuild'
@@ -21,6 +21,12 @@ const http = require('node:http')
 const zlib = require('node:zlib')
 const { createSystemFetch, NETWORK_PARTITION } = require('./systemFetch.cjs')
 app.setPath('userData', require('node:path').join(__dirname, 'profile'))
+if (process.platform === 'win32') {
+  // This windowless suite can run where Windows cannot start a GPU subprocess.
+  app.disableHardwareAcceleration()
+  app.commandLine.appendSwitch('disable-software-rasterizer')
+  app.commandLine.appendSwitch('in-process-gpu')
+}
 const results = []
 const check = (name, pass, info = '') => results.push({ name, pass: !!pass, info: String(info) })
 const listen = s => new Promise(r => s.listen(0, '127.0.0.1', () => r(s.address().port)))
@@ -32,11 +38,22 @@ app.whenReady().then(async () => {
   let unreadClosed = false
   let stalledClosed = false
   const origin = http.createServer((req, res) => {
-    seen.push({ method: req.method, url: req.url, headers: req.headers })
+    const received = { method: req.method, url: req.url, headers: req.headers }
+    seen.push(received)
     const send = (status, headers, body) => { res.writeHead(status, headers); res.end(body) }
     switch (req.url) {
       case '/redir': return send(301, { location: '/target' }, 'moved')
       case '/chain': return send(302, { location: '/redir' }, '')
+      case '/post-redirect': return send(307, { location: '/upload' }, '')
+      case '/upload': {
+        const chunks = []
+        req.on('data', chunk => chunks.push(chunk))
+        req.on('end', () => {
+          received.body = Buffer.concat(chunks)
+          send(200, { 'set-cookie': 'upload=secret; Path=/' }, 'received')
+        })
+        return
+      }
       case '/loop': return send(302, { location: '/loop' }, '')
       case '/target': return send(200, { 'content-type': 'text/html', 'set-cookie': 'sid=secret; Path=/' }, '<html>target</html>')
       case '/gzip': return send(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' }, zlib.gzipSync('<html>unzipped</html>'))
@@ -152,9 +169,6 @@ app.whenReady().then(async () => {
     check('204 has a null body', empty.status === 204 && empty.body === null)
     const head = await f(base + '/target', { method: 'HEAD' })
     check('HEAD works without a body', head.status === 200 && head.body === null && last().method === 'HEAD')
-    before = seen.length
-    const post = await settle(f(base + '/target', { method: 'POST', body: 'x' }))
-    check('POST is refused before any request', !post.ok && post.e instanceof TypeError && seen.length === before)
     const auth = await settle(f(base + '/auth'))
     check('auth prompts are not answered', auth.ok && auth.v.status === 401, auth.ok ? auth.v.status : auth.e)
     const down = await settle(f('http://127.0.0.1:' + closedPort + '/'))
@@ -168,6 +182,45 @@ app.whenReady().then(async () => {
     const nodeBefore = proxied.length
     await fetch(base + '/target').then(r => r.text())
     check('Node global fetch bypasses that proxy (the bug being fixed)', proxied.length === nodeBefore)
+
+    const uploadUrl = base + '/upload'
+    const json = JSON.stringify({ proposal: 'مقترح' })
+    const authorization = 'Bearer synthetic-test-key'
+    const postOptions = { method: 'POST', body: json, headers: { authorization, 'content-type': 'application/json' } }
+    const upload = await f(uploadUrl, { ...postOptions, redirect: 'error' })
+    const uploadText = await upload.text()
+    check('POST goes through the proxy', proxied.at(-1) === uploadUrl)
+    check('POST delivers the method, exact UTF-8 JSON bytes and authorization header',
+      upload.status === 200 && uploadText === 'received' && last().method === 'POST' &&
+      last().body?.equals(Buffer.from(json, 'utf8')) && last().headers.authorization === authorization)
+    check('POST sends no cookies', last().headers.cookie === undefined)
+    check('POST stores no cookies', (await ses.cookies.get({})).length === 0)
+
+    before = seen.length
+    const postError = await settle(f(base + '/chain', { ...postOptions, redirect: 'error' }))
+    check('POST in error mode rejects a 302 without following it',
+      !postError.ok && postError.e instanceof TypeError && postError.e.message === 'fetch failed' &&
+      seen.length === before + 1 && last().url === '/chain' && last().method === 'POST')
+    before = seen.length
+    const postFollow = await settle(f(base + '/post-redirect', { ...postOptions, redirect: 'follow' }))
+    check('POST in follow mode rejects a 307 without replaying the body',
+      !postFollow.ok && postFollow.e instanceof TypeError && postFollow.e.message === 'fetch failed' &&
+      seen.length === before + 1 && last().url === '/post-redirect' && last().method === 'POST')
+
+    before = seen.length
+    const proxyBefore = proxied.length
+    const invalidRequests = [
+      ['POST over 1 MiB in UTF-8', { method: 'POST', body: 'é'.repeat(512 * 1024 + 1) }],
+      ['POST with a non-string body', { method: 'POST', body: new FormData() }],
+      ['GET with a body', { method: 'GET', body: 'x' }],
+      ['HEAD with a body', { method: 'HEAD', body: 'x' }],
+      ['PUT', { method: 'PUT' }]
+    ]
+    for (const [name, options] of invalidRequests) {
+      const result = await settle(f(uploadUrl, options))
+      check(name + ' is rejected before any request',
+        !result.ok && result.e instanceof TypeError && seen.length === before && proxied.length === proxyBefore)
+    }
     await ses.setProxy({ mode: 'system' })
 
     if (process.argv.includes('--live')) {

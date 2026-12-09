@@ -5,8 +5,9 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { call, evaluate, eventually, newProfile, pageWs, parseArgs, persistentSession, settles, sleep, startApp, stopApp, electronPath } from './cdp-tools.mjs'
 const args = parseArgs(process.argv.slice(2)), profile = newProfile(), port = Number(args.port ?? 9502)
+const keepArtifacts = process.env.RASED_PROJECT_FACTS_NO_ARTIFACTS !== '1'
 const output = resolve('.local/project-facts-2026-10-15'), shots = join(output, 'screenshots')
-mkdirSync(shots, { recursive: true })
+if (keepArtifacts) mkdirSync(shots, { recursive: true })
 const db = new DatabaseSync(join(profile, 'rased.db')), migrations = [...readFileSync('src/storage/migrations.ts', 'utf8').matchAll(/\/\* \d+ \*\/ `([\s\S]*?)`/g)]
 for (const migration of migrations) db.exec(migration[1])
 db.exec('PRAGMA user_version=' + migrations.length)
@@ -37,7 +38,7 @@ const nav = async route => { await ev(`location.hash=${JSON.stringify(route)}`);
 const trace = () => existsSync(join(profile, 'test-trace.jsonl')) ? readFileSync(join(profile, 'test-trace.jsonl'), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : []
 const detailCalls = index => trace().filter(event => event.kind === 'fetch' && event.data === urls[index]).length
 const waitReady = id => eventually(async () => (await invoke('getProjectFacts', id))?.status === 'ready')
-const shot = async name => writeFileSync(join(shots, name + '.png'), Buffer.from((await call(ws, 'Page.captureScreenshot', { format: 'png' })).data, 'base64'))
+const shot = async name => keepArtifacts && writeFileSync(join(shots, name + '.png'), Buffer.from((await call(ws, 'Page.captureScreenshot', { format: 'png' })).data, 'base64'))
 try {
   ws = await pageWs(port)
   await eventually(() => ev('document.querySelector(".splash")?.dataset.phase==="ready" || !!document.querySelector(".sidebar")'))
@@ -77,6 +78,24 @@ try {
   await nav('#/project/1'); await eventually(() => ev('document.querySelector(".project-facts-status")?.dataset.status==="failed"'))
   check('failure is visible alongside cached values and retry control', await settles(() => ev('document.querySelector(".project-facts-status").textContent.includes("cached") && !!document.querySelector(".project-facts-status button")')))
   await shot('en-cached-after-failure')
+
+  writeFileSync(join(profile, 'detail-fixture.html'), description + readFileSync('tests/fixtures/mostaql-recurring-month.html', 'utf8'))
+  await invoke('requestProjectFacts', 1, true)
+  await waitReady(1)
+  await eventually(() => ev('document.querySelector(".detail-article [data-fact=duration]")?.textContent.includes("Renews monthly")'))
+  check('recurring facts use the renewal period and the per-period price', (await invoke('getProjectFacts', 1)).projectType === 'recurring' &&
+    await ev('document.querySelector(".detail-article [data-fact=budget]").textContent.includes("$500 / month")'))
+  const projectTypeQuery = (await invoke('getSettings')).displayQuery
+  projectTypeQuery.categoryFilter.projectType = 'recurring'
+  check('the SQL type filter matches the enriched Mostaql project only', (await invoke('queryProjectsPage', projectTypeQuery, 10, 0)).rows.map(row => row.id).join() === '1')
+  await nav('#/'); await eventually(() => ev(`document.querySelector('[data-row="1"]')?.textContent.includes("Recurring")`))
+  await ev(`document.querySelector('[data-row="1"] article').click()`)
+  await eventually(() => ev('document.querySelector(".preview-pane [data-fact=budget]")?.textContent.includes("$500 / month")'))
+  check('recurring badge and per-period amount appear in the project list and preview', await ev(`document.querySelector('[data-row="1"]').textContent.includes("$500 / month") && document.querySelector(".preview-pane").textContent.includes("Renews monthly")`))
+  await invoke('updateSettings', { language: 'ar' })
+  check('Arabic preview localizes the recurring budget and renewal period', await settles(() => ev('document.querySelector(".preview-pane")?.textContent.includes("يتجدد كل شهر") && document.querySelector(".preview-pane").textContent.includes("$500 / شهر")')))
+  await invoke('updateSettings', { language: 'en' })
+
   writeFileSync(join(profile, 'nafezly-detail-fixture.html'), nafezly)
   writeFileSync(join(profile, 'facts-config.json'), JSON.stringify({ nafezly: { status: 429, retryAfter: '300' } }))
   await invoke('requestProjectFacts', 2, true)
@@ -97,6 +116,6 @@ try {
   }
   console.log(`Project facts integration: ${passed} checks passed; profile=${profile}`)
 } finally {
-  writeFileSync(join(output, 'results.json'), JSON.stringify({ profile, passed, checks }, null, 2))
+  if (keepArtifacts) writeFileSync(join(output, 'results.json'), JSON.stringify({ profile, passed, checks }, null, 2))
   session?.close(); await stopApp(child)
 }

@@ -1,4 +1,13 @@
-export interface ProjectFactValues {
+export type ProjectType = 'fixed' | 'recurring'
+export type RenewalPeriod = 'week' | 'month' | 'quarter'
+
+export interface ProjectContract {
+  projectType: ProjectType | null
+  renewEvery: RenewalPeriod | null
+  renewRaw: string | null
+}
+
+export interface ProjectFactValues extends ProjectContract {
   budgetMin: number | null
   budgetMax: number | null
   budgetRaw: string | null

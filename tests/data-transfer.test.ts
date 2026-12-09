@@ -9,6 +9,7 @@ import { getSettingRaw, setSettingRaw, upsertProjectsBatch, updateUserState, ups
 import { createPortableBackup, inspectBackup, restoreDatabase } from '../src/storage/backups.js'
 import { saveProposalDraft, getProposalDraft } from '../src/storage/proposalDrafts.js'
 import { issueNotificationActivation, claimNotificationActivation } from '../src/storage/notificationActivations.js'
+import { projectFacts, saveFetchedFacts } from '../src/storage/projectFacts.js'
 import { rebuildSearchBatch } from '../src/storage/searchCache.js'
 
 const folders: string[] = [], databases: Db[] = []
@@ -28,6 +29,33 @@ function seed(db: Db): void {
 afterEach(() => { for (const db of databases.splice(0)) if (db.isOpen) db.close(); for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true }) })
 
 describe('Portable settings', () => {
+  it('round-trips a browser choice and normalizes unknown choices on import', () => {
+    const db = database()
+    const current = { ...defaultSettings(), extensionBrowser: 'brave' as const }
+    const exported = settingsPayload(db, current)
+    expect(importSettings(db, defaultSettings(), parseSettingsTransfer(exported), 'replace', false).extensionBrowser).toBe('brave')
+    const unknown = parseSettingsTransfer({ ...exported, settings: { extensionBrowser: 'unknown' } })
+    expect(importSettings(db, current, unknown, 'merge', false).extensionBrowser).toBe('auto')
+    const legacy = parseSettingsTransfer({ ...exported, settings: {} })
+    expect(importSettings(db, defaultSettings(), legacy, 'replace', false).extensionBrowser).toBe('auto')
+  })
+  it('round-trips project type filters in preferences and saved definitions and normalizes legacy values', () => {
+    const source = database(), target = database()
+    const current = defaultSettings()
+    current.notifyFilter.projectType = 'recurring'
+    current.displayQuery.categoryFilter.projectType = 'fixed'
+    saveSavedFilterRow(source, { id: 'type', name: 'Fixed projects', definition: current.displayQuery, createdAt: now, updatedAt: now })
+    const payload = parseSettingsTransfer(settingsPayload(source, current))
+    const copy = importSettings(target, defaultSettings(), payload, 'replace', false)
+    expect(copy.notifyFilter.projectType).toBe('recurring')
+    expect(copy.displayQuery.categoryFilter.projectType).toBe('fixed')
+    expect(settingsPayload(target).savedFilters[0]?.definition.categoryFilter.projectType).toBe('fixed')
+
+    const legacy = parseSettingsTransfer({ ...payload, settings: { notifyFilter: { projectType: 'other' }, displayQuery: {} } })
+    const updated = importSettings(target, copy, legacy, 'replace', false)
+    expect(updated.notifyFilter.projectType).toBe('all')
+    expect(updated.displayQuery.categoryFilter.projectType).toBe('all')
+  })
   it('round-trips explicit private search scopes and defaults missing legacy flags off', () => {
     const source = database(); seed(source)
     const settings = defaultSettings(); settings.displayQuery.searchInNotes = true; settings.displayQuery.searchInDrafts = true
@@ -95,6 +123,32 @@ describe('Portable settings', () => {
 })
 
 describe('Complete portable backups', () => {
+  it('preserves public contract terms while stripping the operational facts cache', async () => {
+    const folder = profile(), source = database(folder); seed(source)
+    saveFetchedFacts(source, 1, { budgetMin: 100, budgetMax: 100, budgetRaw: '$100', currency: 'USD',
+      durationDays: null, durationRaw: null, projectType: 'recurring', renewEvery: 'week', renewRaw: 'أسبوع' }, now)
+    const file = join(folder, 'contracts.rased-backup')
+    await createPortableBackup(source, file, '0.15.0')
+    const target = database()
+    restoreDatabase(target, file, false, 'contracts-restore', 'rollback')
+    expect(projectFacts(target, 1)).toMatchObject({ status: 'not_requested', projectType: 'recurring', renewEvery: 'week', renewRaw: 'أسبوع' })
+  })
+  it.each([[{}, 'auto'], [{ extensionBrowser: 'unknown' }, 'auto'], [{ extensionBrowser: 'edge' }, 'edge']])(
+    'restores the browser choice from archived settings %j as %s', async (browserSetting, expected) => {
+      const folder = profile(), source = database(folder); seed(source)
+      const file = join(folder, 'browser.rased-backup')
+      await createPortableBackup(source, file, '0.15.0')
+      const archived = openDatabase(file); databases.push(archived)
+      const settings = JSON.parse(getSettingRaw(archived, 'app')!)
+      delete settings.extensionBrowser
+      setSettingRaw(archived, 'app', JSON.stringify({ ...settings, ...browserSetting as object }))
+      archived.close()
+      expect(inspectBackup(file).counts.projects).toBe(1)
+      const target = database()
+      restoreDatabase(target, file, false, 'restore', 'rollback')
+      expect(JSON.parse(getSettingRaw(target, 'app')!).extensionBrowser).toBe(expected)
+    }
+  )
   it('accepts genuine schema-nine archives and clears/requeues all derived data on restore', async () => {
     const folder = profile(), source = database(folder); seed(source)
     while (!rebuildSearchBatch(source).complete) { /* populate derived data before exporting */ }
@@ -219,7 +273,7 @@ describe('Complete portable backups', () => {
 
     const file = join(folder, 'v11.rased-backup')
     const inspected = await createPortableBackup(source, file, '0.11.0')
-    expect(inspected.manifest.schemaVersion).toBe(11)
+    expect(inspected.manifest.schemaVersion).toBe(12)
 
     const archive = openDatabase(file); databases.push(archive)
     expect(archive.prepare("SELECT last_error FROM project_watch WHERE project_id = 1").get()).toEqual({ last_error: null })
@@ -255,10 +309,10 @@ describe('Complete portable backups', () => {
     source.prepare("INSERT INTO project_watch (project_id, state, origin, started_at) VALUES (1, 'active', 'test', '2026-10-01T11:00:00.000Z')").run()
     const file = join(folder, 'canonical-watch.rased-backup')
     const inspected = await createPortableBackup(source, file, '0.11.0')
-    expect(inspected.manifest.schemaVersion).toBe(11)
+    expect(inspected.manifest.schemaVersion).toBe(12)
 
     // Canonical archive inspects successfully
-    expect(inspectBackup(file).manifest.schemaVersion).toBe(11)
+    expect(inspectBackup(file).manifest.schemaVersion).toBe(12)
 
     // Tamper with archive to insert non-canonical started_at: '2026-10-01T11:00:00-02:00'
     const archive = openDatabase(file); databases.push(archive)
@@ -306,8 +360,8 @@ describe('Complete portable backups', () => {
     expect(target.prepare("SELECT title FROM projects").all()).toEqual([{ title: 'Source P1' }])
     expect(target.prepare("SELECT state, origin FROM project_watch").all()).toEqual([{ state: 'active', origin: 'from-source' }])
   })
-  it('accepts and restores version 10, 9, and 8 archives with legacy semantics', async () => {
-    for (const ver of [10, 9, 8] as const) {
+  it('accepts and restores version 11, 10, 9, and 8 archives with legacy semantics', async () => {
+    for (const ver of [11, 10, 9, 8] as const) {
       const folder = profile(), source = database(folder); seed(source)
       source.prepare("INSERT INTO notification_events (project_id, kind, status, dedupe_key, created_at, updated_at) VALUES (1, 'new_project', 'pending', '', ?, ?)").run(now, now)
       const file = join(folder, `v${ver}.rased-backup`)
@@ -316,7 +370,8 @@ describe('Complete portable backups', () => {
       const old = openDatabase(file); databases.push(old)
       const manifest = JSON.parse(String(old.prepare('SELECT json FROM rased_backup_manifest').get()!.json)) as { schemaVersion: number }
       manifest.schemaVersion = ver
-      downgradeToSchema10(old)
+      if (ver === 11) downgradeToSchema11(old)
+      else downgradeToSchema10(old)
       if (ver < 10) removeSearchSchema(old)
       if (ver === 8) old.exec('DROP TABLE notification_activations;')
       old.exec(`PRAGMA user_version = ${ver};`)
@@ -336,6 +391,9 @@ describe('Complete portable backups', () => {
         episode_id: null
       })
       expect(target.prepare("SELECT COUNT(*) AS n FROM project_watch").get()).toEqual({ n: 0 })
+      expect(target.prepare('SELECT project_type,renew_every,renew_raw FROM projects WHERE id=1').get()).toEqual({
+        project_type: null, renew_every: null, renew_raw: null
+      })
     }
   })
   it('rejects archives violating schema compatibility rules with bad-schema', async () => {
@@ -450,10 +508,10 @@ describe('Complete portable backups', () => {
     const dbGood = openDatabase(f9); databases.push(dbGood)
     dbGood.prepare("INSERT INTO project_watch (project_id, state, origin, started_at) VALUES (1, 'active', 'list', '2026-10-01T13:00:00.000Z')").run()
     dbGood.close()
-    expect(inspectBackup(f9).manifest.schemaVersion).toBe(11)
+    expect(inspectBackup(f9).manifest.schemaVersion).toBe(12)
   })
 })
-import { downgradeToSchema10, removeSearchSchema } from './helpers/oldSchema.js'
+import { downgradeToSchema10, downgradeToSchema11, removeSearchSchema } from './helpers/oldSchema.js'
 
 describe('device-local standing consent portability', () => {
   const consent = JSON.stringify({ version: 1, provider: 'openai', model: 'example-model', keyRevision: 'local-revision', grantedAt: '2026-10-23T00:00:00.000Z' })

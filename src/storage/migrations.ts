@@ -308,6 +308,21 @@ const MIGRATIONS: string[] = [
   ALTER TABLE notification_events_v11 RENAME TO notification_events;
   CREATE INDEX idx_notify_status ON notification_events(status);
   ALTER TABLE notification_activations ADD COLUMN origin TEXT NOT NULL DEFAULT 'notification';
+  `,
+  /* 12 */ `
+  ALTER TABLE projects ADD COLUMN project_type TEXT NULL;
+  ALTER TABLE projects ADD COLUMN renew_every TEXT NULL;
+  ALTER TABLE projects ADD COLUMN renew_raw TEXT NULL;
+  CREATE TABLE project_facts_cache (
+    project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    status TEXT NOT NULL,
+    fetched_at TEXT NULL,
+    attempted_at TEXT NULL,
+    error_code TEXT NULL,
+    project_type TEXT NULL,
+    renew_every TEXT NULL,
+    renew_raw TEXT NULL
+  );
   `
 ]
 

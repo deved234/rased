@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { createRequire } from 'node:module'
-import { mkdtempSync,mkdirSync,cpSync,rmSync,writeFileSync } from 'node:fs'
+import { mkdtempSync,mkdirSync,cpSync,rmSync,writeFileSync,readFileSync } from 'node:fs'
 import { join,resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
@@ -13,13 +13,19 @@ const {ExtensionBroker,openDatabase,defaultSettings,EXTENSION_ID,saveProposalDra
 const windows=process.platform==='win32',settings=defaultSettings()
 // A short Unix path keeps the socket under the fixture root.
 const root=mkdtempSync(join(windows?tmpdir():'/tmp','rased-extension-test ')),assets=join(root,'assets'),hostName='com.rased.quick_apply_test'
-const chromeProfile=join(root,'chrome')
+const chromeProfile=join(root,'chrome'),nativeHostsDir=join(root,'native-hosts')
+// The browser under test: Chromium by default, or the one RASED_TEST_CHROME points at (e.g. msedge.exe).
+settings.extensionBrowser=/msedge/i.test(process.env.RASED_TEST_CHROME??'')?'edge':/brave/i.test(process.env.RASED_TEST_CHROME??'')?'brave':'chrome'
 let db,broker,browser
 settings.quickApply={enabled:true,template:'Fixture proposal — never submit',budgetPositionPercent:50,extraDays:1}
 let events=0,checks=0,posts=0
 const check=(name,v)=>{assert.ok(v,name);checks++;console.log('PASS '+name)}
 const wait=async(fn)=>{const until=Date.now()+12000;while(Date.now()<until){if(await fn())return;await new Promise(r=>setTimeout(r,100))}throw Error('Timed out waiting for '+fn)}
 const html=(source,existing='',budget=true,login=false)=>`<!doctype html><html><head><meta charset="utf-8"></head><body>${login?'<a href="/login">Login</a>':`${budget?'<div><span>الميزانية</span><span>$25 - $50</span></div>':''}<div><span>مدة التنفيذ</span><span>5 أيام</span></div><form onsubmit="window.submissions=(window.submissions||0)+1;event.preventDefault()"><input id="${source==='mostaql'?'bid__period':'period'}" type="number" min="1" max="365" step="1"><input id="${source==='mostaql'?'bid__cost':'cost'}" type="number" min="1" step="1"><textarea id="${source==='mostaql'?'bid__details':'offer_description'}">${existing}</textarea><button type="submit">Submit</button></form>`}</body></html>`
+const recurringHtml = html('mostaql')
+  .replace('<div><span>الميزانية</span><span>$25 - $50</span></div><div><span>مدة التنفيذ</span><span>5 أيام</span></div>',
+    readFileSync('tests/fixtures/mostaql-recurring-month.html', 'utf8'))
+  .replace('<input id="bid__period" type="number" min="1" max="365" step="1">', '<label for="bid__period">يتجدد تلقائيا كل</label><input id="bid__period" type="text" readonly value="شهر">')
 try{
   mkdirSync(assets,{recursive:true});cpSync(join(process.env.RASED_BRIDGE_ASSETS||'resources','chrome-bridge'),join(assets,'chrome-bridge'),{recursive:true})
   const made=spawnSync(process.execPath,['scripts/build-extension.mjs'],{encoding:'utf8',env:{...process.env,RASED_EXTENSION_HOST:hostName,RASED_EXTENSION_OUTPUT:join(assets,'chrome-extension')}});if(made.status!==0)throw Error(made.stderr)
@@ -27,7 +33,7 @@ try{
   const runtimeDir=process.env.XDG_RUNTIME_DIR
   if(process.platform==='linux')process.env.XDG_RUNTIME_DIR=root
   try{
-    broker=new ExtensionBroker(db,join(root,'link'),assets,()=>settings,()=>events++,async()=>{throw Error('test-does-not-launch-user-chrome')},hostName,windows?undefined:join(chromeProfile,'NativeMessagingHosts'))
+    broker=new ExtensionBroker(db,join(root,'link'),assets,()=>settings,()=>events++,async()=>{throw Error('test-does-not-launch-user-chrome')},hostName,windows?undefined:nativeHostsDir)
   }finally{
     if(process.platform==='linux'){
       if(runtimeDir===undefined)delete process.env.XDG_RUNTIME_DIR
@@ -35,6 +41,11 @@ try{
     }
   }
   await broker.start();await broker.prepare()
+  if(!windows){
+    const chromiumHosts=join(chromeProfile,'NativeMessagingHosts')
+    mkdirSync(chromiumHosts,{recursive:true})
+    cpSync(join(nativeHostsDir,'chrome',hostName+'.json'),join(chromiumHosts,hostName+'.json'))
+  }
   if(windows){
     const acl=spawnSync('powershell.exe',['-NoProfile','-File',resolve('scripts/inspect-pipe-acl.ps1'),broker.setup.pipe],{encoding:'utf8',windowsHide:true})
     if(acl.status!==0)throw Error(acl.stderr)
@@ -44,7 +55,7 @@ try{
   const launch=()=>chromium.launchPersistentContext(chromeProfile,{executablePath:chrome,headless:true,env:windows?{...process.env,PATH:join(process.env.SystemRoot,'System32')}:process.env,args:[`--disable-extensions-except=${broker.setup.folder}`,`--load-extension=${broker.setup.folder}`],ignoreDefaultArgs:['--disable-extensions']})
   browser=await launch()
   browser.on('page',page=>page.on('pageerror',error=>console.log('PAGE ERROR',error.message)))
-  await browser.route('https://mostaql.com/**',route=>{if(route.request().method()!=='GET')posts++;const url=new URL(route.request().url());return route.fulfill({contentType:'text/html',body:html('mostaql',url.pathname.includes('/2')?'User draft':'',!url.pathname.includes('/3'),url.pathname.includes('/4'))})})
+  await browser.route('https://mostaql.com/**',route=>{if(route.request().method()!=='GET')posts++;const url=new URL(route.request().url());return route.fulfill({contentType:'text/html',body:url.pathname === '/project/8' ? recurringHtml : html('mostaql',url.pathname.includes('/2')?'User draft':'',!url.pathname.includes('/3'),url.pathname.includes('/4'))})})
   await browser.route('https://nafezly.com/**',route=>{if(route.request().method()!=='GET')posts++;return route.fulfill({contentType:'text/html',body:html('nafezly')})})
   const popup=await browser.newPage();await popup.goto(`chrome-extension://${EXTENSION_ID}/popup.html`)
   // Chromium starts extension-created tab navigations before Playwright attaches
@@ -101,6 +112,10 @@ try{
   check('saved budget position used at 50%',await draftPage.locator('#bid__cost').inputValue()==='38')
   check('saved extra day used',await draftPage.locator('#bid__period').inputValue()==='6')
   check('no form submission or HTTP offer request after draft',posts===0&&await draftPage.evaluate(()=>!window.submissions))
+  const recurring = await run(8, 'mostaql', 'ready')
+  check('recurring cost uses the amount for one period', await recurring.locator('#bid__cost').inputValue() === '500')
+  check('recurring template filled and renewal display preserved', await recurring.locator('#bid__details').inputValue() === settings.quickApply.template && await recurring.locator('#bid__period').inputValue() === 'شهر')
+  check('recurring fill did not submit or report delivery days', posts === 0 && await recurring.evaluate(() => !window.submissions) && broker.status().lastJob.days === undefined)
   check('Khamsat rejected',(await broker.quick(6)).ok===false)
   const ticket=broker.ticket(1),duplicateTicket=new URL(ticket).searchParams.get('ticket')
   check('first ticket activation accepted',(await broker.activate(duplicateTicket)).ok)

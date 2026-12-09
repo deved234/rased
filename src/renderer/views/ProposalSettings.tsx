@@ -1,3 +1,5 @@
+import { BROWSER_NAMES } from '@shared/extension/browsers.js'
+import { useExtensionStatus } from '../components/extensionStatus.js'
 import React from 'react'
 import { rased } from '../api.js'
 import { useUnsavedChanges } from '../components/useUnsavedChanges.js'
@@ -10,6 +12,8 @@ import { quickApplySupported } from '@shared/quickApply.js'
 import { AiModelPicker } from '../components/AiModelPicker.js'
 
 export function ProposalSettings({ lang }: { lang: Lang }): React.ReactElement {
+  const extension = useExtensionStatus()
+  const browserName = BROWSER_NAMES[extension?.browser ?? 'chrome']
   const ar = lang === 'ar'
   const [profiles, setProfiles] = React.useState<ProfileSet | null>(null)
   const [savedProfiles, setSavedProfiles] = React.useState<ProfileSet | null>(null)
@@ -123,7 +127,7 @@ export function ProposalSettings({ lang }: { lang: Lang }): React.ReactElement {
     {message && messageSection === 'model' && <p className="inline-feedback" role="status">{message}</p>}
     {quickApplySupported(rased.platform) && <section className="quick-consent-settings">
       <h3>{ar ? 'التقديم السريع بمساعد العروض (اختياري)' : 'Quick Apply with Assistant (optional)'}</h3>
-      <p id="quick-consent-description" className="hint">{ar ? `عند كل نقرة، إذا لم توجد مسودة محفوظة، تُرسل بيانات المشروع العامة (العنوان والوصف والتصنيف والمهارات والميزانية) وملفك المهني إلى ${AI_NAMES[provider]} / ${selection.model} بلا معاينة. لا تُرسل الملاحظات الخاصة. تنطبق رسوم وحصص وسياسات المزوّد. تُعاد استخدام المسودة المحفوظة دون توليد. راجع العرض في Chrome وقدّمه بنفسك. يمكنك سحب الموافقة هنا؛ لا تُنقل بالتصدير أو النسخ الاحتياطي.` : `On each click, if no saved draft exists, public project data (title, description, category, skills, budget) and your freelancer profile are sent to ${AI_NAMES[provider]} / ${selection.model} without a preview. Private notes are excluded. Provider charges, quotas and policies apply. Saved drafts are reused without generation. Review in Chrome and submit yourself. Withdraw consent here; it is excluded from exports and backups.`}</p>
+      <p id="quick-consent-description" className="hint">{ar ? `عند كل نقرة، إذا لم توجد مسودة محفوظة، تُرسل بيانات المشروع العامة (العنوان والوصف والتصنيف والمهارات والميزانية) وملفك المهني إلى ${AI_NAMES[provider]} / ${selection.model} بلا معاينة. لا تُرسل الملاحظات الخاصة. تنطبق رسوم وحصص وسياسات المزوّد. تُعاد استخدام المسودة المحفوظة دون توليد. راجع العرض في ${browserName} وقدّمه بنفسك. يمكنك سحب الموافقة هنا؛ لا تُنقل بالتصدير أو النسخ الاحتياطي.` : `On each click, if no saved draft exists, public project data (title, description, category, skills, budget) and your freelancer profile are sent to ${AI_NAMES[provider]} / ${selection.model} without a preview. Private notes are excluded. Provider charges, quotas and policies apply. Saved drafts are reused without generation. Review in ${browserName} and submit yourself. Withdraw consent here; it is excluded from exports and backups.`}</p>
       <label><input id="ai-quick-consent" type="checkbox" aria-describedby="quick-consent-description" checked={!!setup?.quickConsent} disabled={busy || (!setup?.quickConsent && (aiDirty || !status?.keyReadable || !sanitizeSelection(selection)))} onChange={e => {
         const enabled = e.target.checked
         setBusy(true)

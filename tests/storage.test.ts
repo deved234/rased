@@ -82,9 +82,9 @@ describe('migrations', () => {
     expect(table).toBeDefined()
   })
 
-  it('initializes a fresh database at schema version 11 with watch tables and checks ok', () => {
+  it('initializes a fresh database at the current schema with watch tables and checks ok', () => {
     const version = (db.prepare('PRAGMA user_version;').get() as { user_version: number }).user_version
-    expect(version).toBe(11)
+    expect(version).toBe(SCHEMA_VERSION)
     const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[]).map(r => r.name)
     expect(tables).toContain('project_watch')
     expect(tables).toContain('watch_source_state')
@@ -128,7 +128,7 @@ describe('migrations', () => {
     const beforeRows = db.prepare('SELECT id, project_id, kind, status, session_id, attempted_at, batch_key, created_at, updated_at FROM notification_events ORDER BY id ASC').all() as unknown as Omit<EventFullRow, 'dedupe_key' | 'payload' | 'episode_id'>[]
     applyMigrations(db)
     const version = (db.prepare('PRAGMA user_version;').get() as { user_version: number }).user_version
-    expect(version).toBe(11)
+    expect(version).toBe(SCHEMA_VERSION)
     const afterRows = db.prepare('SELECT id, project_id, kind, status, session_id, attempted_at, batch_key, created_at, updated_at, dedupe_key, payload, episode_id FROM notification_events ORDER BY id ASC').all() as unknown as EventFullRow[]
     expect(afterRows).toHaveLength(beforeRows.length)
     for (let i = 0; i < afterRows.length; i++) {

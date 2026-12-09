@@ -1,0 +1,75 @@
+name: Announce release on Telegram
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  announce:
+    if: github.event_name == 'workflow_dispatch' || (!github.event.release.draft && !github.event.release.prerelease)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Serialize this tag's runs until the successful send has been marked.
+    concurrency:
+      group: telegram-announce-${{ github.event.release.tag_name || inputs.tag }}
+      cancel-in-progress: false
+    permissions:
+      contents: write # Upload the marker to the release after posting.
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Check release status
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release=$(gh release view --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets -- "$TAG")
+          if jq -e '.isDraft or .isPrerelease' <<< "$release" >/dev/null; then
+            echo "::notice::Draft or prerelease. Skipping Telegram."
+            exit 0
+          fi
+          # The release asset is the durable marker. A rerun skips a marked release.
+          if jq -e 'any(.assets[]; .name == "telegram-posted.txt")' <<< "$release" >/dev/null; then
+            echo "::notice::Telegram announcement already posted."
+            exit 0
+          fi
+          version="${TAG#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Expected a release tag in vMAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH format."
+            exit 1
+          fi
+          echo "file=docs/TELEGRAM_$version.md" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.release.outputs.file != ''
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        if: steps.release.outputs.file != ''
+        with:
+          node-version: '24'
+      - name: Send approved announcement and mark release
+        if: steps.release.outputs.file != ''
+        env:
+          ANNOUNCEMENT: ${{ steps.release.outputs.file }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! -f "$ANNOUNCEMENT" ]]; then
+            echo "::notice::No announcement at $ANNOUNCEMENT. Skipping Telegram."
+            exit 0
+          fi
+          node scripts/post-telegram.mjs "$ANNOUNCEMENT"
+          marker="$RUNNER_TEMP/telegram-posted.txt"
+          printf 'Posted to Telegram in run %s\n' "$GITHUB_RUN_ID" > "$marker"
+          # If the send succeeded but marking failed, check the channel before rerunning.
+          gh release upload --repo "$GITHUB_REPOSITORY" -- "$TAG" "$marker"

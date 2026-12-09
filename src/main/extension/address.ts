@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Stats } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { posix } from 'node:path'
 import { record, secret } from '../../shared/extension/protocol.js'
 
@@ -10,20 +10,6 @@ const hash = (v: string): string => createHash('sha256').update(v).digest('hex')
 
 export function hostBinaryName(platform: NodeJS.Platform = process.platform): string {
   return platform === 'win32' ? 'rased-chrome-host.exe' : 'rased-chrome-host'
-}
-
-export function defaultNativeHostsDir(
-  platform: NodeJS.Platform = process.platform,
-  env: NodeJS.ProcessEnv = process.env,
-  home: string = homedir()
-): string | null {
-  if (platform === 'darwin') return posix.join(home, 'Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts')
-  if (platform === 'linux') {
-    const xdg = env.XDG_CONFIG_HOME
-    const base = typeof xdg === 'string' && xdg.length > 0 && posix.isAbsolute(xdg) ? xdg : posix.join(home, '.config')
-    return posix.join(base, 'google-chrome', 'NativeMessagingHosts')
-  }
-  return null
 }
 
 export function bridgeAddress(

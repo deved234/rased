@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { bridgeAddress, defaultNativeHostsDir, hostBinaryName, isOwnedUnixSocket, validBridgeConfig } from '../src/main/extension/address.js'
+import { bridgeAddress, hostBinaryName, isOwnedUnixSocket, validBridgeConfig } from '../src/main/extension/address.js'
 import { ExtensionSetup } from '../src/main/extension/setup.js'
 import { EXTENSION_ID, HOST_NAME } from '../src/shared/extension/identity.js'
 import { quickApplySupported } from '../src/shared/quickApply.js'
@@ -35,11 +35,7 @@ describe('Quick Apply transport address', () => {
     expect(bridgeAddress(long, 'darwin', {}, 701, '/' + 't'.repeat(100))).toBe('/tmp/rased-701/' + posix.basename(fallback))
   })
 
-  it('chooses only Google Chrome user registration directories', () => {
-    expect(defaultNativeHostsDir('darwin', { XDG_CONFIG_HOME: '/ignored' }, '/Users/user')).toBe('/Users/user/Library/Application Support/Google/Chrome/NativeMessagingHosts')
-    expect(defaultNativeHostsDir('linux', {}, '/home/user')).toBe('/home/user/.config/google-chrome/NativeMessagingHosts')
-    expect(defaultNativeHostsDir('linux', { XDG_CONFIG_HOME: '/config' }, '/home/user')).toBe('/config/google-chrome/NativeMessagingHosts')
-    expect(defaultNativeHostsDir('linux', { XDG_CONFIG_HOME: 'relative' }, '/home/user')).toBe('/home/user/.config/google-chrome/NativeMessagingHosts')
+  it('uses the existing native host binary on supported platforms', () => {
     expect(hostBinaryName('win32')).toBe('rased-chrome-host.exe')
     expect(quickApplySupported('win32')).toBe(true)
     expect(quickApplySupported('darwin')).toBe(true)
@@ -88,7 +84,7 @@ describe('standalone native host configuration', () => {
   })
 })
 
-it.each(['darwin', 'linux'] as const)('atomically registers and removes only its own Chrome manifest on %s', async platform => {
+it.each(['darwin', 'linux'] as const)('atomically registers and removes only its own browser manifests on %s', async platform => {
   const temp = await fs.mkdtemp(join(tmpdir(), 'rased-extension-setup-'))
   try {
     const assets = join(temp, 'assets'), bridgeAssets = join(assets, 'chrome-bridge'), extensionAssets = join(assets, 'chrome-extension')
@@ -104,8 +100,10 @@ it.each(['darwin', 'linux'] as const)('atomically registers and removes only its
 
     const pipe = '/tmp/' + socketName
     const setup = new ExtensionSetup(profile, assets, pipe, token, HOST_NAME, hostsDir, platform)
-    const manifestFile = join(hostsDir, HOST_NAME + '.json')
-    const otherManifest = join(hostsDir, 'test.other.json')
+    const manifestFile = join(hostsDir, 'chrome', HOST_NAME + '.json')
+    const edgeManifest = join(hostsDir, 'edge', HOST_NAME + '.json')
+    const braveManifest = join(hostsDir, 'brave', HOST_NAME + '.json')
+    const otherManifest = join(hostsDir, 'chrome', 'test.other.json')
     const executable = join(setup.hostFolder, 'rased-chrome-host')
     await setup.prepare()
     expect(await fs.readFile(executable, 'utf8')).toBe(host)
@@ -114,18 +112,25 @@ it.each(['darwin', 'linux'] as const)('atomically registers and removes only its
     expect(JSON.parse(await fs.readFile(manifestFile, 'utf8'))).toMatchObject({
       name: HOST_NAME, path: executable, type: 'stdio', allowed_origins: ['chrome-extension://' + EXTENSION_ID + '/']
     })
+    for (const file of [edgeManifest, braveManifest]) {
+      expect(await fs.readFile(file, 'utf8')).toBe(await fs.readFile(manifestFile, 'utf8'))
+    }
     await fs.writeFile(otherManifest, '{}')
+    await fs.writeFile(braveManifest, JSON.stringify({ path: 'foreign' }))
     const restarted = new ExtensionSetup(profile, assets, pipe, token, HOST_NAME, hostsDir, platform)
     await restarted.inspect()
-    expect(restarted).toMatchObject({ installed: true, registered: true })
+    expect(restarted.installed).toBe(true)
+    expect(restarted.registration).toEqual({ chrome: { registered: true }, edge: { registered: true }, brave: { registered: false } })
     await restarted.unregister()
     await expect(fs.stat(manifestFile)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(fs.stat(edgeManifest)).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(await fs.readFile(braveManifest, 'utf8')).toBe(JSON.stringify({ path: 'foreign' }))
     expect(await fs.readFile(otherManifest, 'utf8')).toBe('{}')
 
     const foreign = JSON.stringify({ path: join(temp, 'foreign-host') })
     await fs.writeFile(manifestFile, foreign)
     await restarted.inspect()
-    expect(restarted.registered).toBe(false)
+    expect(restarted.registration.chrome.registered).toBe(false)
     await restarted.unregister()
     expect(await fs.readFile(manifestFile, 'utf8')).toBe(foreign)
 
@@ -134,17 +139,20 @@ it.each(['darwin', 'linux'] as const)('atomically registers and removes only its
     await restarted.prepare()
     expect(JSON.parse(await fs.readFile(manifestFile, 'utf8'))).toMatchObject({ path: executable })
     expect(await fs.readFile(foreignLink, 'utf8')).toBe(foreign)
-    expect((await fs.readdir(hostsDir)).sort()).toEqual([HOST_NAME + '.json', 'test.other.json'].sort())
+    expect((await fs.readdir(join(hostsDir, 'chrome'))).sort()).toEqual([HOST_NAME + '.json', 'test.other.json'].sort())
 
     await restarted.unregister()
     // Windows directory junctions exercise the symlink guard without requiring symlink privileges.
     const linkTarget = process.platform === 'win32' ? extensionAssets : foreignLink
     await fs.symlink(linkTarget, manifestFile, process.platform === 'win32' ? 'junction' : 'file')
-    await expect(restarted.prepare()).rejects.toThrow('setup-failed')
+    await restarted.prepare('edge')
+    expect(restarted.registration.chrome).toMatchObject({ registered: false, error: 'unsafe-setup-path' })
+    expect(restarted.registration.edge.registered).toBe(true)
+    await expect(restarted.prepare('chrome')).rejects.toThrow('setup-failed')
     expect(restarted.error).toBe('unsafe-setup-path')
     expect((await fs.lstat(manifestFile)).isSymbolicLink()).toBe(true)
     expect(await fs.readFile(foreignLink, 'utf8')).toBe(foreign)
-    expect((await fs.readdir(hostsDir)).sort()).toEqual([HOST_NAME + '.json', 'test.other.json'].sort())
+    expect((await fs.readdir(join(hostsDir, 'chrome'))).sort()).toEqual([HOST_NAME + '.json', 'test.other.json'].sort())
   } finally {
     await fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
@@ -154,6 +162,7 @@ it.each(['win32', 'linux'] as const)('replaces a helper left by an older version
   const temp = await fs.mkdtemp(join(tmpdir(), 'rased-extension-refresh-'))
   try {
     const assets = join(temp, 'assets'), bridgeAssets = join(assets, 'chrome-bridge'), profile = join(temp, 'app')
+    const extensionAssets = join(assets, 'chrome-extension')
     const host = 'authenticated native host', sha256 = createHash('sha256').update(host).digest('hex')
     await fs.mkdir(bridgeAssets, { recursive: true })
     await fs.writeFile(join(bridgeAssets, hostBinaryName(platform)), host)
@@ -161,13 +170,23 @@ it.each(['win32', 'linux'] as const)('replaces a helper left by an older version
     const pipe = platform === 'win32' ? String.raw`\\.\pipe\rased-extension-` + 'a'.repeat(24) : '/tmp/' + socketName
     const setup = new ExtensionSetup(profile, assets, pipe, token, HOST_NAME, join(temp, 'hosts'), platform)
     const executable = join(setup.hostFolder, hostBinaryName(platform))
+    await fs.mkdir(extensionAssets, { recursive: true })
+    await fs.mkdir(setup.folder, { recursive: true })
+    await fs.writeFile(join(extensionAssets, 'metadata.json'), '{"sha256":"current"}')
+    await fs.writeFile(join(extensionAssets, 'background.js'), 'current extension')
+    await fs.writeFile(join(setup.folder, 'metadata.json'), '{"sha256":"legacy"}')
+    await fs.writeFile(join(setup.folder, 'background.js'), 'legacy extension')
+    setup.installed = true
     expect(await setup.refreshHost()).toBe('not-registered')
+    expect(await fs.readFile(join(setup.folder, 'background.js'), 'utf8')).toBe('legacy extension')
     await fs.mkdir(setup.hostFolder, { recursive: true })
     await fs.writeFile(executable, 'legacy native host')
     await fs.writeFile(join(setup.hostFolder, 'host-config.json'), JSON.stringify({ pipe: 'old', token }))
-    setup.registered = true
+    setup.registration.chrome.registered = true
     expect(await setup.refreshHost()).toBe('updated')
     expect(await fs.readFile(executable, 'utf8')).toBe(host)
+    expect(await fs.readFile(join(setup.folder, 'background.js'), 'utf8')).toBe('current extension')
+    expect(await fs.readFile(join(profile, 'extension-backup', 'background.js'), 'utf8')).toBe('legacy extension')
     // A legacy helper may have leaked the old token, so replacing it issues a new one.
     expect(setup.token).toMatch(/^[a-f0-9]{64}$/)
     expect(setup.token).not.toBe(token)
@@ -177,6 +196,7 @@ it.each(['win32', 'linux'] as const)('replaces a helper left by an older version
     const rotated = setup.token
     expect(await setup.refreshHost()).toBe('current')
     expect(setup.token).toBe(rotated)
+    expect(await fs.readFile(join(profile, 'extension-backup', 'background.js'), 'utf8')).toBe('legacy extension')
     expect((await fs.readdir(setup.hostFolder)).sort()).toEqual([hostBinaryName(platform), 'host-config.json'].sort())
     // A config left stale by an interrupted update is repaired on the next attempt.
     await fs.writeFile(config, '{"pipe":"old"')

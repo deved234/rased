@@ -112,7 +112,7 @@ describe('Notification origins and watch destinations', () => {
     expect(colsV10).not.toContain('origin')
 
     applyMigrations(dbMigrated)
-    expect((dbMigrated.prepare('PRAGMA user_version;').get() as { user_version: number }).user_version).toBe(11)
+    expect((dbMigrated.prepare('PRAGMA user_version;').get() as { user_version: number }).user_version).toBe(12)
     const colsV11 = dbMigrated.prepare('PRAGMA table_info(notification_activations)').all() as { name: string; dflt_value: string }[]
     const originMigrated = colsV11.find(c => c.name === 'origin')
     expect(originMigrated).toBeDefined()
