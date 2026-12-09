@@ -54,6 +54,8 @@ Quick Apply keeps the historical `failed` outcome for compatibility, but disting
 
 The **Welcome tour and extension setup** card counts participating installations once per action over the last 30 complete UTC days. One installation can appear in several rows. The **Quick Apply by system** card counts preparation results by system and outcome over the same period. A ready draft still needs to be submitted by the user.
 
+The **Quick Apply by browser** card uses the existing `feature_used` event. Completed preparation jobs in Microsoft Edge and Brave record `quick_apply_edge` or `quick_apply_brave` with the job outcome. Chrome continues to report the existing preparation result.
+
 ### Project watch events
 
 | Event | Properties and closed values |

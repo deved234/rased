@@ -7,6 +7,7 @@ import { defaultAiSettings, sanitizeAiSettings, type AiSettings } from '../share
 import { defaultProfile, sanitizeProfileSet, type ProfileSet } from '../shared/proposalProfiles.js'
 import { readProfileSet, writeProfileSetTx } from './proposalProfiles.js'
 import { validQuickApply } from '../shared/quickApply.js'
+import { sanitizeExtensionBrowser } from '../shared/extension/browsers.js'
 import { isDeepStrictEqual } from 'node:util'
 
 // Explicit allow-list: temporary DND and window coordinates stay on this device.
@@ -18,7 +19,7 @@ export const TRANSFER_SETTINGS_KEYS = [
   'kafEnabled', 'kafNotificationsEnabled', 'kafKeywordsAny', 'kafExcludeKeywords',
   'watchNotifyStatus', 'watchNotifyContactSure', 'watchNotifyContactMaybe',
   'notifyFilter', 'displayFilter', 'displayQuery', 'linkDisplayAndNotifyFilters',
-  'notifyUncertainCategory', 'showUnreadOnly', 'quickApply', 'ui'
+  'notifyUncertainCategory', 'showUnreadOnly', 'quickApply', 'extensionBrowser', 'ui'
 ] as const satisfies readonly (keyof AppSettings)[]
 
 export interface SettingsTransfer {
@@ -55,6 +56,7 @@ export function parseSettingsTransfer(value: unknown): SettingsTransfer {
   const proposalProfiles = v.version === 3 && Object.hasOwn(v, 'proposalProfiles') ? sanitizeProfileSet(v.proposalProfiles) : undefined
   if (proposalProfiles === null) throw Error('bad-schema')
   const raw = { ...v.settings as Record<string, unknown> }
+  if (Object.hasOwn(raw, 'extensionBrowser')) raw.extensionBrowser = sanitizeExtensionBrowser(raw.extensionBrowser)
   const quick = raw.quickApply
   const quickTemplatePresent = !!quick && typeof quick === 'object' && Object.hasOwn(quick, 'template')
   if (quick && typeof quick === 'object' && !Array.isArray(quick)) raw.quickApply = { ...quick, ...(proposalProfiles || !quickTemplatePresent ? { template: '' } : {}) }

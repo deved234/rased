@@ -158,7 +158,7 @@ it('default profile supplies quick preparation; empty templates reject notificat
   const launch=vi.fn(async()=>undefined)
   const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,launch,'com.rased.quick_apply_unit');brokers.push(broker)
   try{
-    await broker.start();broker.setup.installed=true;broker.setup.registered=true
+    await broker.start();broker.setup.installed=true;for(const state of Object.values(broker.setup.registration))state.registered=true
     const peer=await connect(broker,broker.setup.token,'a'.repeat(32),sockets)
     db.prepare("INSERT INTO projects(id,source,external_id,url,title,first_seen_at,last_seen_at,discovery_kind,created_at,updated_at) VALUES(1,'mostaql','1','https://mostaql.com/project/1','Fixture','now','now','initial','now','now')").run()
     saveProfileSet(db,{...set,defaultId:'b'.repeat(32)},publish)
@@ -197,7 +197,7 @@ it('authenticates, isolates selected clients, ignores wrong-owner results, and c
   settings.quickApply={enabled:true,template:'Private template',budgetPositionPercent:50,extraDays:1}
   const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit');brokers.push(broker)
   try{
-    await broker.start();broker.setup.installed=true;broker.setup.registered=true
+    await broker.start();broker.setup.installed=true;for(const state of Object.values(broker.setup.registration))state.registered=true
     const wrong=await openPeer(broker)
     const proof=await challengePeer(wrong,broker.setup.token)
     wrong.send({...proof,proof:(proof.proof[0]==='0'?'1':'0')+proof.proof.slice(1)})
@@ -224,7 +224,7 @@ it('draft mode sends the saved text and settings',async()=>{
   const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit');brokers.push(broker)
   const sockets:Socket[]=[]
   try{
-    await broker.start();broker.setup.installed=true;broker.setup.registered=true
+    await broker.start();broker.setup.installed=true;for(const state of Object.values(broker.setup.registration))state.registered=true
     const first=await connect(broker,broker.setup.token,'a'.repeat(32),sockets)
     broker.select('a'.repeat(32))
     db.prepare("INSERT INTO projects(id,source,external_id,url,title,first_seen_at,last_seen_at,discovery_kind,created_at,updated_at) VALUES(1,'mostaql','1','https://mostaql.com/project/1','Fixture','now','now','initial','now','now')").run()
@@ -252,7 +252,7 @@ it('edited draft after editor save -> text-changed',async()=>{
   const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit');brokers.push(broker)
   const sockets:Socket[]=[]
   try{
-    await broker.start();broker.setup.installed=true;broker.setup.registered=true
+    await broker.start();broker.setup.installed=true;for(const state of Object.values(broker.setup.registration))state.registered=true
     const first=await connect(broker,broker.setup.token,'a'.repeat(32),sockets)
     broker.select('a'.repeat(32))
     db.prepare("INSERT INTO projects(id,source,external_id,url,title,first_seen_at,last_seen_at,discovery_kind,created_at,updated_at) VALUES(1,'mostaql','1','https://mostaql.com/project/1','Fixture','now','now','initial','now','now')").run()
@@ -273,7 +273,7 @@ it('deleted draft -> text-missing',async()=>{
   const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit');brokers.push(broker)
   const sockets:Socket[]=[]
   try{
-    await broker.start();broker.setup.installed=true;broker.setup.registered=true
+    await broker.start();broker.setup.installed=true;for(const state of Object.values(broker.setup.registration))state.registered=true
     await connect(broker,broker.setup.token,'a'.repeat(32),sockets)
     broker.select('a'.repeat(32))
     db.prepare("INSERT INTO projects(id,source,external_id,url,title,first_seen_at,last_seen_at,discovery_kind,created_at,updated_at) VALUES(1,'mostaql','1','https://mostaql.com/project/1','Fixture','now','now','initial','now','now')").run()
@@ -291,7 +291,7 @@ it('draft too long -> text-too-long',async()=>{
   const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit');brokers.push(broker)
   const sockets:Socket[]=[]
   try{
-    await broker.start();broker.setup.installed=true;broker.setup.registered=true
+    await broker.start();broker.setup.installed=true;for(const state of Object.values(broker.setup.registration))state.registered=true
     await connect(broker,broker.setup.token,'a'.repeat(32),sockets)
     broker.select('a'.repeat(32))
     db.prepare("INSERT INTO projects(id,source,external_id,url,title,first_seen_at,last_seen_at,discovery_kind,created_at,updated_at) VALUES(1,'mostaql','1','https://mostaql.com/project/1','Fixture','now','now','initial','now','now')").run()
@@ -311,7 +311,7 @@ it('PrepareJob above the frame limit is rejected by the broker',async()=>{
   const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit');brokers.push(broker)
   const sockets:Socket[]=[]
   try{
-    await broker.start();broker.setup.installed=true;broker.setup.registered=true
+    await broker.start();broker.setup.installed=true;for(const state of Object.values(broker.setup.registration))state.registered=true
     const first=await connect(broker,broker.setup.token,'a'.repeat(32),sockets)
     broker.select('a'.repeat(32))
     db.prepare("INSERT INTO projects(id,source,external_id,url,title,first_seen_at,last_seen_at,discovery_kind,created_at,updated_at) VALUES(1,'mostaql','1','https://mostaql.com/project/1','Fixture','now','now','initial','now','now')").run()
@@ -351,7 +351,7 @@ it('quick without options sends generic template',async()=>{
   const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit');brokers.push(broker)
   const sockets:Socket[]=[]
   try{
-    await broker.start();broker.setup.installed=true;broker.setup.registered=true
+    await broker.start();broker.setup.installed=true;for(const state of Object.values(broker.setup.registration))state.registered=true
     const first=await connect(broker,broker.setup.token,'a'.repeat(32),sockets)
     broker.select('a'.repeat(32))
     db.prepare("INSERT INTO projects(id,source,external_id,url,title,first_seen_at,last_seen_at,discovery_kind,created_at,updated_at) VALUES(1,'mostaql','1','https://mostaql.com/project/1','Fixture','now','now','initial','now','now')").run()
@@ -374,7 +374,7 @@ it('second quick while job active -> busy',async()=>{
   const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit');brokers.push(broker)
   const sockets:Socket[]=[]
   try{
-    await broker.start();broker.setup.installed=true;broker.setup.registered=true
+    await broker.start();broker.setup.installed=true;for(const state of Object.values(broker.setup.registration))state.registered=true
     const first=await connect(broker,broker.setup.token,'a'.repeat(32),sockets)
     broker.select('a'.repeat(32))
     db.prepare("INSERT INTO projects(id,source,external_id,url,title,first_seen_at,last_seen_at,discovery_kind,created_at,updated_at) VALUES(1,'mostaql','1','https://mostaql.com/project/1','Fixture','now','now','initial','now','now')").run()
@@ -392,7 +392,7 @@ it('reserves the broker against notification activation and template jobs until 
   settings.quickApply={enabled:true,template:'Template',budgetPositionPercent:50,extraDays:1}
   const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,async()=>undefined,'com.rased.quick_apply_unit');brokers.push(broker)
   try{
-    await broker.start();broker.setup.installed=true;broker.setup.registered=true
+    await broker.start();broker.setup.installed=true;for(const state of Object.values(broker.setup.registration))state.registered=true
     const peer=await connect(broker,broker.setup.token,'a'.repeat(32),sockets)
     db.exec("INSERT INTO projects(id,source,external_id,url,title,first_seen_at,last_seen_at,discovery_kind,created_at,updated_at) VALUES(1,'mostaql','1','https://mostaql.com/project/1','Fixture','now','now','initial','now','now')")
     const ticket=new URL(broker.ticket(1)!).searchParams.get('ticket')!
@@ -408,13 +408,13 @@ it('reserves the broker against notification activation and template jobs until 
     await wait(()=>peer.messages.some(m=>m.type==='prepare'))
   }finally{broker.dispose();for(const socket of sockets)socket.destroy();db.close()}
 })
-it('cancellation during Chrome launch cannot revive its job or cancel a later job',async()=>{
+it('cancellation during browser launch cannot revive its job or cancel a later job',async()=>{
   const root=tempRoot('rased-broker-launch-'),db=tempDb(root),settings=defaultSettings(),sockets:Socket[]=[]
   settings.quickApply={enabled:true,template:'Template',budgetPositionPercent:50,extraDays:1}
   let rejectLaunch!:(reason:Error)=>void
   const broker=new ExtensionBroker(db,join(root,'link'),root,()=>settings,()=>undefined,()=>new Promise((_resolve,reject)=>{rejectLaunch=reject}),'com.rased.quick_apply_unit');brokers.push(broker)
   try{
-    await broker.start();broker.setup.installed=true;broker.setup.registered=true
+    await broker.start();broker.setup.installed=true;for(const state of Object.values(broker.setup.registration))state.registered=true
     const first=await connect(broker,broker.setup.token,'a'.repeat(32),sockets)
     db.exec("INSERT INTO projects(id,source,external_id,url,title,first_seen_at,last_seen_at,discovery_kind,created_at,updated_at) VALUES(1,'mostaql','1','https://mostaql.com/project/1','Fixture','now','now','initial','now','now')")
     first.socket.destroy();await wait(()=>!broker.status().clients[0]!.connected)
@@ -429,7 +429,7 @@ it('cancellation during Chrome launch cannot revive its job or cancel a later jo
     expect(await broker.quick(1)).toEqual({ok:true})
     const next=broker.status().lastJob!.requestId
     rejectLaunch(Error('launch failed'))
-    expect(await launching).toMatchObject({error:'chrome-unavailable'})
+    expect(await launching).toMatchObject({error:'browser-unavailable'})
     expect(broker.status().lastJob).toMatchObject({requestId:next,phase:'opening'})
   }finally{broker.dispose();for(const socket of sockets)socket.destroy();db.close()}
 })
@@ -442,7 +442,7 @@ it.each(['consent','acceptance','cancel'])('cancels an Assistant job after launc
   let allowed=true
   const assistant=new QuickAssistant(db,ai as unknown as AiService,broker,()=>allowed,()=>undefined);assistants.push(assistant)
   try{
-    await broker.start();broker.setup.installed=true;broker.setup.registered=true
+    await broker.start();broker.setup.installed=true;for(const state of Object.values(broker.setup.registration))state.registered=true
     const clientId='a'.repeat(32),first=await connect(broker,broker.setup.token,clientId,sockets)
     await wait(()=>first.messages.some(m=>m.type==='paired'))
     const token=first.messages.find(m=>m.type==='paired')!.token

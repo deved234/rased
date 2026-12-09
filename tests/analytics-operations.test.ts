@@ -122,7 +122,8 @@ describe('Administrative analytics boundaries', () => {
     const definitions = dashboardDefinitions() as { name: string; insights: { name: string; sql: string }[] }[]
     expect(definitions).toHaveLength(6)
     const devices = definitions.find(d => d.name === 'RASED — Devices & platforms')!
-    expect(devices.insights.map(i => i.name)).toEqual(['Active installations by system (last 7 days)', 'Active installations by processor (last 7 days)', 'macOS versions (last 30 days)', 'Daily active installations by system', 'Quick Apply by system'])
+    expect(devices.insights.map(i => i.name)).toEqual(['Active installations by system (last 7 days)', 'Active installations by processor (last 7 days)', 'macOS versions (last 30 days)', 'Daily active installations by system', 'Quick Apply by system', 'Quick Apply by browser'])
+    expect(devices.insights.find(i => i.name === 'Quick Apply by browser')!.sql).toContain("properties.feature IN ('quick_apply_edge','quick_apply_brave')")
     // Pre-0.14.0 events only carry windows_family; the system must still be derived, never reported as missing.
     for (const name of ['Active installations by system (last 7 days)', 'Daily active installations by system']) expect(devices.insights.find(i => i.name === name)!.sql).toContain("properties.windows_family = '11', 'windows-11'")
     for (const i of devices.insights.slice(0, 4)) expect(i.sql).not.toContain('event_count')
@@ -200,7 +201,7 @@ describe('Administrative analytics boundaries', () => {
   it('deduplicates UUIDs before summing workflow or source counters', () => {
     const cards = dashboardDefinitions().flatMap((d: { insights: { name: string; sql: string }[] }) => d.insights)
     const summed = cards.filter((c: { sql: string }) => c.sql.includes('sum(toInt(properties.event_count))') || c.sql.includes('sum(coalesce(toInt(properties.'))
-    expect(summed).toHaveLength(17)
+    expect(summed).toHaveLength(18)
     for (const card of summed) {
       expect(card.sql).toContain('GROUP BY raw.uuid) WHERE')
       expect(card.sql).toContain('argMax(raw.properties,raw.timestamp) AS properties')

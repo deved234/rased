@@ -2,6 +2,7 @@
 // Times are ISO-8601 UTC strings in storage; UI formats them locally.
 
 import { defaultQuickApply, validQuickApply, type QuickApplySettings } from './quickApply.js'
+import { sanitizeExtensionBrowser, type ExtensionBrowserChoice } from './extension/browsers.js'
 import { isReleaseVersion } from './whatsNew.js'
 import type { WatchState, WatchStopReason } from './projectWatch.js'
 export type { WatchState, WatchStopReason }
@@ -60,6 +61,7 @@ export interface CategoryFilter {
 export interface AppSettings {
   whatsNewSeen: string | null
   quickApply: QuickApplySettings
+  extensionBrowser: ExtensionBrowserChoice
   language: 'ar' | 'en'
   /** polling interval chosen by the user; backoff/Retry-After override it */
   pollIntervalMs: 2000 | 5000 | 15000
@@ -295,6 +297,7 @@ export function defaultSettings(): AppSettings {
   return {
     whatsNewSeen: null,
     quickApply: defaultQuickApply(),
+    extensionBrowser: 'auto',
     language: 'ar',
     pollIntervalMs: 5000,
     notificationsEnabled: true,
@@ -375,6 +378,7 @@ export function sanitizeSettings(input: unknown): AppSettings {
   const poll = POLL_CHOICES.includes(o['pollIntervalMs'] as 2000) ? (o['pollIntervalMs'] as 2000 | 5000 | 15000) : 5000
   return {
     quickApply: validQuickApply(o['quickApply']) ? { ...o['quickApply'] } : defaultQuickApply(),
+    extensionBrowser: sanitizeExtensionBrowser(o['extensionBrowser']),
     whatsNewSeen: isReleaseVersion(o['whatsNewSeen']) ? o['whatsNewSeen'] : null,
     language: lang,
     pollIntervalMs: poll,

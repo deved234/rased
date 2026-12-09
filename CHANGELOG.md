@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Quick Apply now also works in Microsoft Edge and Brave. Choose your browser in Quick Apply settings.
 - The proposal assistant now follows the Windows proxy and VPN settings, like monitoring.
 
 ## 0.15.0 — 2026-12-04

@@ -1,6 +1,5 @@
 import { createConnection } from 'node:net'
 import { createHash } from 'node:crypto'
-import { spawnSync } from 'node:child_process'
 // Real Electron, preload, React, Windows encryption and SQLite; synthetic API
 // transport only, gated by testHarness's newly marked TEMP profile.
 import assert from 'node:assert/strict'
@@ -208,7 +207,4 @@ try {
   console.log(`\n${passed} AI integration checks passed. Network simulated; no live provider authentication claimed. Profile: ${profile}`)
 } finally {
   bridgeSocket?.destroy(); db.close(); if (child) await stopApp(child)
-  const key='HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\com.rased.quick_apply_integration'
-  const entry=spawnSync('reg.exe',['query',key,'/ve'],{encoding:'utf8',windowsHide:true})
-  if(entry.stdout?.includes(join(profile,'chrome-link','bridge','native-host.json')))spawnSync('reg.exe',['delete',key,'/f'],{windowsHide:true})
 }

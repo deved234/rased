@@ -4,18 +4,18 @@ import {DatabaseSync} from 'node:sqlite'
 import {existsSync,lstatSync,readFileSync,realpathSync,writeFileSync,mkdirSync,rmSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {createConnection} from 'node:net'
-import {spawn,spawnSync} from 'node:child_process'
+import {spawn} from 'node:child_process'
 import {createHello,createProof} from '../src/main/extension/bridgeAuth.ts'
 import {newProfile,startApp,stopApp,pageWs,evaluate,eventually,parseArgs,targets,call,sleep,persistentSession,settles,electronPath} from './cdp-tools.mjs'
 // Keep Unix sockets in the test profile, even when teardown must force-stop Electron.
 if(process.platform!=='win32')process.env.TMPDIR='/tmp'
 const args=parseArgs(process.argv.slice(2)), profile=newProfile(),port=9366
 const windows=process.platform==='win32',nativeHostsDir=join(profile,'chrome-native-hosts')
-const extraEnv=windows?undefined:{
+const extraEnv={
   RASED_TEST_NATIVE_HOSTS_DIR:nativeHostsDir,
   XDG_RUNTIME_DIR:process.platform==='linux'?profile:process.env.XDG_RUNTIME_DIR
 }
-if(!windows)mkdirSync(nativeHostsDir)
+mkdirSync(nativeHostsDir)
 writeFileSync(join(profile,'telemetry-fixture.json'),'{}')
 const db=new DatabaseSync(join(profile,'rased.db'))
 const schema=readFileSync('src/storage/migrations.ts','utf8'),migrations=[...schema.matchAll(/\/\* \d+ \*\/ `([\s\S]*?)`/g)]
@@ -57,13 +57,14 @@ try {
  check('settings show preserved template',(await ev('window.rased.getProfileSet()')).set.profiles[0].quickTemplate==='Preserved template'&&await ev("!!document.querySelector('#quick-template-source button')&&!document.querySelector('#quick-template')"))
  check('extension toggle requires pairing and embedded login is absent',await ev("!Array.from(document.querySelectorAll('button')).some(b=>/الدخول|حذف جلسة|Sign in|Delete session/.test(b.textContent)) && document.querySelector('section.set-group input[type=checkbox]').disabled"))
  check('extension setup is prominent and Advanced starts collapsed',await ev("document.body.textContent.includes('خمسات غير مشمول')&&!!document.querySelector('.extension-wizard-launch')&&!document.querySelector('.extension-advanced').open"))
- check('renderer cannot report main-only features or submit arbitrary properties',await ev("Promise.all(['bookmark','unknown',{feature:'extension_wizard_opened',code:'123456'}].map(v=>window.rased.featureUsed(v))).then(results=>results.every(r=>!r.ok))"))
+ check('renderer cannot report main-only features or submit arbitrary properties',await ev("Promise.all(['bookmark','quick_apply_edge','quick_apply_brave','unknown',{feature:'extension_wizard_opened',code:'123456'}].map(v=>window.rased.featureUsed(v))).then(results=>results.every(r=>!r.ok))"))
  writeFileSync(join(profile,'ar-settings.png'),Buffer.from((await call(ws,'Page.captureScreenshot',{format:'png'})).data,'base64'))
  const openWizard=async()=>{
    await ev("(()=>{const button=document.querySelector('.extension-wizard-launch');button.focus();button.click()})()")
    await eventually(()=>ev("!!document.querySelector('.extension-wizard[open] .extension-wizard-progress')"))
  }
  const wizardButton=label=>ev(`(()=>{const button=[...document.querySelectorAll('.extension-wizard[open] button')].find(b=>b.textContent.trim()===${JSON.stringify(label)});if(!button||button.disabled)throw Error('Missing or disabled wizard button');button.click()})()`)
+ const setWizardBrowser=value=>ev('(()=>{const select=document.querySelector(".extension-wizard select");select.value='+JSON.stringify(value)+';select.dispatchEvent(new Event("change",{bubbles:true}))})()')
  const wizardViewport=await persistentSession(ws)
  try{
    await wizardViewport.call('Emulation.setDeviceMetricsOverride',{width:900,height:650,deviceScaleFactor:1,mobile:false})
@@ -72,13 +73,19 @@ try {
      await eventually(()=>ev(`document.documentElement.lang===${JSON.stringify(lang)}`))
      await openWizard()
      check('wizard is a labeled modal in '+lang,await ev(`(()=>{const d=document.querySelector('.extension-wizard[open]');return d.matches('[role=dialog][aria-modal=true][lang=${lang}][dir=${dir}]')&&!!document.getElementById(d.getAttribute('aria-labelledby'))})()`))
+     check('browser picker is the first step in '+lang,await ev("document.querySelector('.extension-wizard select')?.options.length===4"))
+     const next=lang==='ar'?'التالي':'Next'
+     const choice=lang==='ar'?'edge':'chrome'
+     await setWizardBrowser(choice)
+     await wizardButton(next)
+     await eventually(()=>ev('window.rased.getExtensionStatus()'),v=>v.browser===choice)
+     await eventually(()=>ev("!document.querySelector('.extension-wizard select')"))
      if(lang==='ar'){
        check('Prepare must finish before Next',await ev("document.querySelector('.extension-wizard .actions button:last-child').disabled"))
        await wizardButton('جهّز الملفات')
        await eventually(()=>ev("document.querySelector('.extension-wizard-check')?.textContent.includes('✓')&&!document.querySelector('.extension-wizard .actions button:last-child').disabled"))
-       check('Prepare checks off step 1 and enables Next',(await ev('window.rased.getExtensionStatus()')).registered)
+       check('Prepare checks off step 2 and enables Next',(await ev('window.rased.getExtensionStatus()')).registered)
      }
-     const next=lang==='ar'?'التالي':'Next'
      await wizardButton(next)
      await eventually(()=>ev("!!document.querySelector('.extension-wizard-buttons')"))
      await wizardButton(next)
@@ -106,9 +113,11 @@ try {
  const root=join(profile,'chrome-link'),hostPath=join(root,'bridge',windows?'rased-chrome-host.exe':'rased-chrome-host')
  check('packaged/source helper copied to stable user folder',status.installed&&status.registered&&existsSync(hostPath))
  const {pipe,token}=JSON.parse(readFileSync(join(root,'bridge','host-config.json'),'utf8'))
+ for(const browser of ['chrome','edge','brave']){
+   const manifest=JSON.parse(readFileSync(join(nativeHostsDir,browser,'com.rased.quick_apply_integration.json'),'utf8'))
+   check('native host registered in the isolated directory for '+browser,realpathSync(manifest.path)===realpathSync(hostPath))
+ }
  if(!windows){
-   const manifest=JSON.parse(readFileSync(join(nativeHostsDir,'com.rased.quick_apply_integration.json'),'utf8'))
-   check('native host registered in the isolated directory',realpathSync(manifest.path)===realpathSync(hostPath))
    const socket=lstatSync(pipe)
    check('native connection uses a private Unix socket',socket.isSocket()&&(socket.mode&0o777)===0o600)
  }
@@ -133,12 +142,14 @@ try {
  await eventually(()=>ev("!!document.querySelector('.extension-wizard-progress')"))
  check('Quick Apply opens the wizard without navigating or interrupting the dirty note',await ev("location.hash==='#/project/1'&&!document.querySelector('[role=alertdialog]')&&document.querySelector('.detail-rail textarea.textarea').value==='Unsaved while setting up Chrome'"))
  await wizardButton('Next')
- await eventually(()=>ev("document.querySelector('.extension-wizard-progress')?.textContent==='Step 2 of 5'"))
+ await eventually(()=>ev("document.querySelector('.extension-wizard-progress')?.textContent==='Step 2 of 6'"))
+ await wizardButton('Next')
+ await eventually(()=>ev("document.querySelector('.extension-wizard-progress')?.textContent==='Step 3 of 6'"))
  await wizardButton('Next')
  await eventually(()=>ev("!!document.querySelector('.extension-wizard-path')"))
  check('unseen extension allows Next with a hint',await ev("!document.querySelector('.extension-wizard-check')&&!document.querySelector('.extension-wizard .actions button:last-child').disabled"))
  await wizardButton('Next')
- await eventually(()=>ev("document.querySelector('.extension-wizard').textContent.includes('Chrome loaded the extension without errors')"))
+ await eventually(()=>ev("document.querySelector('.extension-wizard').textContent.includes('the extension loaded without errors')"))
  send({type:'hello',clientId:'a'.repeat(32),token:null,version:status.extensionVersion,protocol:1});await eventually(()=>messages.some(m=>m.type==='unpaired'));send({type:'pair-request'})
  const pending=await eventually(()=>ev('window.rased.getExtensionStatus()'),v=>v.pairing.length===1)
  const pair=pending.pairing[0]
@@ -151,7 +162,7 @@ try {
  await eventually(()=>ev('window.rased.getExtensionStatus()'),v=>v.selectedId===pair.id)
  await eventually(()=>ev("document.querySelector('.extension-wizard-check')?.textContent.includes('✓')&&!document.querySelector('.extension-wizard .actions button:last-child').disabled"))
  await wizardButton('Next')
- await eventually(()=>ev("document.querySelector('.extension-wizard-progress')?.textContent==='Step 5 of 5'"))
+ await eventually(()=>ev("document.querySelector('.extension-wizard-progress')?.textContent==='Step 6 of 6'"))
  check('reaching Done keeps Quick Apply off until explicitly enabled',!(await ev('window.rased.getSettings()')).quickApply.enabled)
  await wizardButton('Turn on Quick Apply')
  await eventually(()=>ev('window.rased.getSettings()'),v=>v.quickApply.enabled)
@@ -285,7 +296,7 @@ try {
  await eventually(()=>ev("!!document.querySelector('.proposal-editor')"))
  await ev("(()=>{const t=document.querySelector('.proposal-editor');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'Saved by the editor before Chrome');t.dispatchEvent(new Event('input',{bubbles:true}))})()")
  const beforeEditor=prepares().length
- await ev("[...document.querySelectorAll('.proposal-card button')].find(b=>b.textContent==='Prepare in Chrome with this proposal').click()")
+ await ev("[...document.querySelectorAll('.proposal-card button')].find(b=>b.textContent==='Prepare in Google Chrome with this proposal').click()")
  await eventually(()=>prepares().length>beforeEditor)
  check('editor saves exact displayed draft before direct activation',prepares().at(-1).settings.template==='Saved by the editor before Chrome'&&db.prepare('SELECT proposal FROM proposal_drafts WHERE project_id=1').get().proposal==='Saved by the editor before Chrome')
  await finish()
@@ -352,6 +363,27 @@ try {
  const excludedBefore=prepares().length
  const excluded=await ev("Promise.all([window.rased.quickApplyAssistant(3),window.rased.quickApplyProject(3,'draft'),window.rased.quickApplyAssistant(4),window.rased.quickApplyProject(4,'draft')])")
  check('KAF and Khamsat reject Assistant and draft preparation with no broker message',excluded.every(r=>r.error==='unsupported-source')&&prepares().length===excludedBefore)
+ for(const [browser,phase] of [['edge','ready'],['brave','needs-input']]){
+   await ev(`(()=>{const select=document.querySelector('.settings-content select');select.value='${browser}';select.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+   await eventually(()=>ev('window.rased.getSettings()'),v=>v.extensionBrowser===browser)
+   const status=await ev('window.rased.getExtensionStatus()')
+   check('Quick Apply settings save '+browser+' and show its registration',status.browser===browser&&status.registered)
+   const count=prepares().length
+   await ev('window.rased.quickApplyProject(2)')
+   await eventually(()=>prepares().length>count)
+   const {requestId}=prepares().at(-1)
+   send({type:'result',requestId,phase})
+   await eventually(()=>ev('window.rased.getExtensionStatus()'),v=>v.lastJob?.requestId===requestId&&v.lastJob.phase===phase)
+ }
+ writeFileSync(join(profile,'telemetry-fixture.json'),'{"flush":true}')
+ const browserEvents=await eventually(async()=>{
+   await ev('window.rased.getAnalyticsStatus()')
+   const file=join(profile,'telemetry-fixture-sink/fixture-events.jsonl')
+   return readFileSync(file,'utf8').split('\n').filter(Boolean).map(JSON.parse).filter(e=>e.name==='feature_used'&&e.properties.feature.startsWith('quick_apply_'))
+ },events=>events.length>=2,15000)
+ check('browser jobs record only Edge/Brave feature and outcome once each',
+   browserEvents.reduce((sum,e)=>sum+e.count,0)===2&&
+   browserEvents.every(e=>Object.keys(e.properties).length===2&&e.properties.outcome===(e.properties.feature==='quick_apply_edge'?'success':'failed')))
  await ev(`window.rased.extensionAction(${JSON.stringify({action:'revoke',id:pair.id})})`)
  check('unpair disables Quick Apply without deleting template',!(await ev('window.rased.getSettings()')).quickApply.enabled)
  console.log(JSON.stringify({checks,profile}))
@@ -359,12 +391,6 @@ try {
  bridgeSocket?.destroy()
  try{await stopApp(child)}finally{
    db.close()
-   if(windows){
-     const key='HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\com.rased.quick_apply_integration'
-     const entry=spawnSync('reg.exe',['query',key,'/ve'],{encoding:'utf8',windowsHide:true})
-     if(entry.stdout.includes(join(profile,'chrome-link','bridge','native-host.json')))spawnSync('reg.exe',['delete',key,'/f'],{windowsHide:true})
-   }else{
-     rmSync(join(nativeHostsDir,'com.rased.quick_apply_integration.json'),{force:true})
-   }
+   for(const browser of ['chrome','edge','brave'])rmSync(join(nativeHostsDir,browser,'com.rased.quick_apply_integration.json'),{force:true})
  }
 }

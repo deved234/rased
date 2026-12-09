@@ -12,6 +12,8 @@ import { bridgeAddress } from './address.js'
 import { answerChallenge, verifyProof } from './bridgeAuth.js'
 import { FrameReader, encodeFrame } from './framing.js'
 import { ExtensionSetup } from './setup.js'
+import { installedExtensionBrowsers } from './browsers.js'
+import { resolveExtensionBrowser, type ExtensionBrowser } from '../../shared/extension/browsers.js'
 import { protectExtensionDirectory } from './protect.js'
 import { getProposalDraft } from '../../storage/proposalDrafts.js'
 import { QUICK_TEXT_MAX, validQuickMode, type QuickApplyResult, type QuickTextSource } from '../../shared/quickApply.js'
@@ -52,7 +54,7 @@ export class ExtensionBroker {
   private paired:Paired[]=[]
   private selected:string|null=null
   private pending=new Map<string,{peer:Peer;code:string;expiresAt:number}>()
-  private job:{message:PrepareJob;projectId:number;clientId:string;sent:boolean;timer:NodeJS.Timeout;textSource?:QuickTextSource;owner?:string}|null=null
+  private job:{message:PrepareJob;projectId:number;clientId:string;sent:boolean;timer:NodeJS.Timeout;browser:ExtensionBrowser;textSource?:QuickTextSource;owner?:string}|null=null
   private last:ExtensionStatus['lastJob']=null
   private reservation:string|null=null
   private closed=false
@@ -60,7 +62,7 @@ export class ExtensionBroker {
   private hostRetry:NodeJS.Timeout|null=null
   private hostWork:Promise<unknown>|null=null
   protocolReady=false
-  constructor(private db:Db,root:string,assets:string,private settings:()=>AppSettings,private changed:()=>void,private launch:()=>Promise<void>,hostName?:string,nativeHostsDir?:string) {
+  constructor(private db:Db,root:string,assets:string,private settings:()=>AppSettings,private changed:()=>void,private launch:(browser:ExtensionBrowser)=>Promise<void>,hostName?:string,nativeHostsDir?:string) {
     protectExtensionDirectory(root)
     const tokenFile=join(root,'bridge-token')
     let token=existsSync(tokenFile)?readFileSync(tokenFile,'utf8'):''
@@ -155,15 +157,21 @@ export class ExtensionBroker {
   }
   select(id:string):boolean {if(!this.paired.some(p=>p.id===id))return false;this.cancel();this.selected=id;this.persist();return true}
   revoke(id:string):boolean {this.cancel();this.paired=this.paired.filter(p=>p.id!==id);for(const p of this.peers)if(p.id===id){this.send(p,{type:'revoked'});p.approved=false}if(this.selected===id)this.selected=null;this.persist();return true}
-  available():boolean {return this.setup.installed&&this.setup.registered&&!!this.selected}
+  browser(choice = this.settings().extensionBrowser): ExtensionBrowser {
+    return resolveExtensionBrowser(choice, choice === 'auto' ? installedExtensionBrowsers() : [])
+  }
+  available(browser = this.browser()):boolean {return this.setup.installed&&this.setup.registration[browser].registered&&!!this.selected}
   status():ExtensionStatus {
+    const browserChoice = this.settings().extensionBrowser
+    const installedBrowsers = installedExtensionBrowsers()
+    const browser = resolveExtensionBrowser(browserChoice, installedBrowsers)
     const clients=this.paired.map(p=>({id:p.id,label:p.label,version:p.version,selected:p.id===this.selected,connected:[...this.peers].some(x=>x.approved&&x.id===p.id)}))
-    return {installed:this.setup.installed,registered:this.setup.registered,extensionSeen:this.extensionSeen||clients.some(p=>p.connected),folder:this.setup.folder,extensionVersion:EXTENSION_VERSION,clients,pairing:[...this.pending].map(([id,p])=>({id,code:p.code,expiresAt:p.expiresAt})),selectedId:this.selected,lastJob:this.last,protocolReady:this.protocolReady,error:this.setup.error}
+    return {browser,browserChoice,installedBrowsers,installed:this.setup.installed,registered:this.setup.registration[browser].registered,extensionSeen:this.extensionSeen||clients.some(p=>p.connected),folder:this.setup.folder,extensionVersion:EXTENSION_VERSION,clients,pairing:[...this.pending].map(([id,p])=>({id,code:p.code,expiresAt:p.expiresAt})),selectedId:this.selected,lastJob:this.last,protocolReady:this.protocolReady,error:this.setup.error}
   }
   async prepare():Promise<void>{
     if(this.closed||this.job||this.reservation)throw Error('busy')
     await this.hostWork?.catch(()=>undefined)
-    this.setupWork??=this.setup.prepare().finally(()=>{
+    this.setupWork??=this.setup.prepare(this.browser()).finally(()=>{
       this.setupWork=null
       if(!this.closed)this.changed()
     })
@@ -186,7 +194,8 @@ export class ExtensionBroker {
   cancelOwned(owner:string):void {if(this.job?.owner===owner)this.cancel();this.release(owner)}
   async activate(ticket:string, mode:QuickTextSource='template', expectedText?:string, owner?:string):Promise<QuickApplyResult> {
     if(!validQuickMode(mode))return {ok:false,error:'invalid-project'}
-    if(this.closed||!this.available())return {ok:false,error:'not-ready'}
+    const browser = this.browser()
+    if(this.closed||!this.available(browser))return {ok:false,error:'not-ready'}
     if(this.setupWork||this.job||(this.reservation!==null&&this.reservation!==owner))return {ok:false,error:'busy'}
     if(!this.settings().quickApply.enabled)return {ok:false,error:'disabled'}
     const row=claimExtensionTicket(this.db,ticket)
@@ -215,14 +224,14 @@ export class ExtensionBroker {
       return {ok:false,error:'message-too-large'}
     }
 
-    this.job={message,projectId:project.id,clientId:this.selected!,sent:false,timer:setTimeout(()=>this.finish('expired','client-timeout'),20000),textSource:mode,owner}
+    this.job={message,projectId:project.id,clientId:this.selected!,sent:false,timer:setTimeout(()=>this.finish('expired','client-timeout'),20000),browser,textSource:mode,owner}
     this.setPhase('waiting-client');this.deliver()
     const job=this.job
     if(job&&!job.sent){
-      try{await this.launch()}catch{
+      try{await this.launch(job.browser)}catch{
         // A slow launch failure must not cancel a job started after this call.
-        if(this.job===job)this.finish('failed','chrome-unavailable')
-        return {ok:false,error:'chrome-unavailable'}
+        if(this.job===job)this.finish('failed','browser-unavailable')
+        return {ok:false,error:'browser-unavailable'}
       }
     }
     if(owner&&this.reservation!==owner)return {ok:false,error:'blocked'}
@@ -244,17 +253,17 @@ export class ExtensionBroker {
     this.job.sent=true;clearTimeout(this.job.timer);this.job.message.expiresAt=Date.now()+30000;this.job.timer=setTimeout(()=>this.finish('expired','form-timeout'),30000)
     this.setPhase('opening');this.send(peer,this.job.message)
   }
-  private setPhase(phase:JobPhase):void {if(!this.job)return;this.last={requestId:this.job.message.requestId,projectId:this.job.projectId,phase,text:this.job.textSource};updateExtensionJob(this.db,this.job.message.requestId,phase,this.job.clientId);this.changed()}
+  private setPhase(phase:JobPhase):void {if(!this.job)return;this.last={requestId:this.job.message.requestId,projectId:this.job.projectId,phase,browser:this.job.browser,text:this.job.textSource};updateExtensionJob(this.db,this.job.message.requestId,phase,this.job.clientId);this.changed()}
   private finish(phase:JobPhase,error?:string,price?:number,days?:number):void {
     if(!this.job)return
     const job=this.job;clearTimeout(job.timer)
-    this.last={requestId:job.message.requestId,projectId:job.projectId,phase,error,price,days,text:job.textSource}
+    this.last={requestId:job.message.requestId,projectId:job.projectId,phase,browser:job.browser,error,price,days,text:job.textSource}
     updateExtensionJob(this.db,job.message.requestId,phase,job.clientId,error)
     if(!job.sent)this.db.prepare("UPDATE extension_jobs SET activated_at=NULL,phase='issued' WHERE request_id=?").run(job.message.requestId)
     for(const p of this.peers)if(p.approved&&p.id===job.clientId)this.send(p,{type:'cancel',requestId:job.message.requestId})
     this.job=null;this.changed()
   }
-  // Replace a helper left by an older version; retry while Chrome holds it open.
+  // Replace a helper left by an older version; retry while a browser holds it open.
   private async refreshHost():Promise<void> {
     if(this.hostRetry){clearTimeout(this.hostRetry);this.hostRetry=null}
     if(this.closed)return

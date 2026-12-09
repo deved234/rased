@@ -50,7 +50,7 @@ sudo apt install libfuse2t64
 
 ### إعداد التقديم السريع
 
-افتح **الإعدادات → التقديم السريع** في راصد وابدأ معالج تركيب الإضافة. في Google Chrome، فعّل **وضع المطوّر** واختر **Load unpacked** (تحميل إضافة غير مضغوطة). اضغط **Ctrl+L** في نافذة اختيار المجلد، ثم ألصق المسار الذي يعرضه راصد واضغط Enter. أكمل الربط كما يوضّحه المعالج. تنبيهات Linux بلا أزرار. استخدم زر التقديم السريع على بطاقة المشروع أو في تفاصيله. [دليل التقديم السريع](QUICK_APPLY.md).
+افتح **الإعدادات → التقديم السريع** في راصد وابدأ معالج تركيب الإضافة. اختر Google Chrome أو Microsoft Edge أو Brave، ثم فعّل **وضع المطوّر** واختر **Load unpacked** (تحميل إضافة غير مضغوطة). اضغط **Ctrl+L** في نافذة اختيار المجلد، ثم ألصق المسار الذي يعرضه راصد واضغط Enter. أكمل الربط كما يوضّحه المعالج. تنبيهات Linux بلا أزرار. استخدم زر التقديم السريع على بطاقة المشروع أو في تفاصيله. [دليل التقديم السريع](QUICK_APPLY.md).
 
 ## أسئلة شائعة
 
@@ -124,7 +124,7 @@ Your data and notes stay as they are.
 
 ### Set up Quick Apply
 
-In RASED, open **Settings → Quick Apply** and start the extension setup wizard. In Google Chrome, turn on **Developer mode** and choose **Load unpacked**. Press **Ctrl+L** in Chrome’s folder picker, paste the path shown in RASED and press Enter. Follow the guide to finish connecting Chrome. Linux notifications have no buttons. Use Quick Apply on the project card or in its details. [Quick Apply guide](QUICK_APPLY.md).
+In RASED, open **Settings → Quick Apply** and start the extension setup wizard. Choose Google Chrome, Microsoft Edge or Brave, then turn on **Developer mode** and choose **Load unpacked**. Press **Ctrl+L** in your browser’s folder picker, paste the path shown in RASED and press Enter. Follow the guide to finish pairing the extension. Linux notifications have no buttons. Use Quick Apply on the project card or in its details. [Quick Apply guide](QUICK_APPLY.md).
 
 ## Common questions
 

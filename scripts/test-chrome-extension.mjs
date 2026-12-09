@@ -13,7 +13,8 @@ const {ExtensionBroker,openDatabase,defaultSettings,EXTENSION_ID,saveProposalDra
 const windows=process.platform==='win32',settings=defaultSettings()
 // A short Unix path keeps the socket under the fixture root.
 const root=mkdtempSync(join(windows?tmpdir():'/tmp','rased-extension-test ')),assets=join(root,'assets'),hostName='com.rased.quick_apply_test'
-const chromeProfile=join(root,'chrome')
+const chromeProfile=join(root,'chrome'),nativeHostsDir=join(root,'native-hosts')
+settings.extensionBrowser='chrome'
 let db,broker,browser
 settings.quickApply={enabled:true,template:'Fixture proposal — never submit',budgetPositionPercent:50,extraDays:1}
 let events=0,checks=0,posts=0
@@ -27,7 +28,7 @@ try{
   const runtimeDir=process.env.XDG_RUNTIME_DIR
   if(process.platform==='linux')process.env.XDG_RUNTIME_DIR=root
   try{
-    broker=new ExtensionBroker(db,join(root,'link'),assets,()=>settings,()=>events++,async()=>{throw Error('test-does-not-launch-user-chrome')},hostName,windows?undefined:join(chromeProfile,'NativeMessagingHosts'))
+    broker=new ExtensionBroker(db,join(root,'link'),assets,()=>settings,()=>events++,async()=>{throw Error('test-does-not-launch-user-chrome')},hostName,windows?undefined:nativeHostsDir)
   }finally{
     if(process.platform==='linux'){
       if(runtimeDir===undefined)delete process.env.XDG_RUNTIME_DIR
@@ -35,6 +36,11 @@ try{
     }
   }
   await broker.start();await broker.prepare()
+  if(!windows){
+    const chromiumHosts=join(chromeProfile,'NativeMessagingHosts')
+    mkdirSync(chromiumHosts,{recursive:true})
+    cpSync(join(nativeHostsDir,'chrome',hostName+'.json'),join(chromiumHosts,hostName+'.json'))
+  }
   if(windows){
     const acl=spawnSync('powershell.exe',['-NoProfile','-File',resolve('scripts/inspect-pipe-acl.ps1'),broker.setup.pipe],{encoding:'utf8',windowsHide:true})
     if(acl.status!==0)throw Error(acl.stderr)

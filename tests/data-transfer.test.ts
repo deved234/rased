@@ -28,6 +28,16 @@ function seed(db: Db): void {
 afterEach(() => { for (const db of databases.splice(0)) if (db.isOpen) db.close(); for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true }) })
 
 describe('Portable settings', () => {
+  it('round-trips a browser choice and normalizes unknown choices on import', () => {
+    const db = database()
+    const current = { ...defaultSettings(), extensionBrowser: 'brave' as const }
+    const exported = settingsPayload(db, current)
+    expect(importSettings(db, defaultSettings(), parseSettingsTransfer(exported), 'replace', false).extensionBrowser).toBe('brave')
+    const unknown = parseSettingsTransfer({ ...exported, settings: { extensionBrowser: 'unknown' } })
+    expect(importSettings(db, current, unknown, 'merge', false).extensionBrowser).toBe('auto')
+    const legacy = parseSettingsTransfer({ ...exported, settings: {} })
+    expect(importSettings(db, defaultSettings(), legacy, 'replace', false).extensionBrowser).toBe('auto')
+  })
   it('round-trips explicit private search scopes and defaults missing legacy flags off', () => {
     const source = database(); seed(source)
     const settings = defaultSettings(); settings.displayQuery.searchInNotes = true; settings.displayQuery.searchInDrafts = true
@@ -95,6 +105,22 @@ describe('Portable settings', () => {
 })
 
 describe('Complete portable backups', () => {
+  it.each([[{}, 'auto'], [{ extensionBrowser: 'unknown' }, 'auto'], [{ extensionBrowser: 'edge' }, 'edge']])(
+    'restores the browser choice from archived settings %j as %s', async (browserSetting, expected) => {
+      const folder = profile(), source = database(folder); seed(source)
+      const file = join(folder, 'browser.rased-backup')
+      await createPortableBackup(source, file, '0.15.0')
+      const archived = openDatabase(file); databases.push(archived)
+      const settings = JSON.parse(getSettingRaw(archived, 'app')!)
+      delete settings.extensionBrowser
+      setSettingRaw(archived, 'app', JSON.stringify({ ...settings, ...browserSetting as object }))
+      archived.close()
+      expect(inspectBackup(file).counts.projects).toBe(1)
+      const target = database()
+      restoreDatabase(target, file, false, 'restore', 'rollback')
+      expect(JSON.parse(getSettingRaw(target, 'app')!).extensionBrowser).toBe(expected)
+    }
+  )
   it('accepts genuine schema-nine archives and clears/requeues all derived data on restore', async () => {
     const folder = profile(), source = database(folder); seed(source)
     while (!rebuildSearchBatch(source).complete) { /* populate derived data before exporting */ }

@@ -1,3 +1,4 @@
+import { BROWSER_NAMES } from '@shared/extension/browsers.js'
 import React from 'react'
 import { rased } from '../api.js'
 import { go } from '../router.js'
@@ -37,6 +38,7 @@ export function ProposalView({ lang, projectId }: { lang: Lang; projectId: numbe
   const [preparing, setPreparing] = React.useState(false)
   const preparingRef = React.useRef(false)
   const extension = useExtensionStatus()
+  const browserName = BROWSER_NAMES[extension?.browser ?? 'chrome']
   const quickActive = !!extension?.assistant || !!extension?.lastJob && activePhase(extension.lastJob.phase)
   const reason = new URLSearchParams(window.location.hash.split('?')[1]).get('reason')
   const dirtyRef = React.useRef(false)
@@ -109,13 +111,13 @@ export function ProposalView({ lang, projectId }: { lang: Lang; projectId: numbe
     try {
       if (draft.proposal !== saved && !(await save())) return
       const result = await rased.quickApplyProject(projectId, 'draft', expectedText)
-      if (!result.ok) setError(quickErrorText(result.error, ar))
-    } catch { setError(quickErrorText('not-ready', ar)) }
+      if (!result.ok) setError(quickErrorText(result.error, ar, extension?.browser))
+    } catch { setError(quickErrorText('not-ready', ar, extension?.browser)) }
     finally { preparingRef.current = false; setPreparing(false) }
   }
   const source = preview?.source ?? projectSource
   const platform = source && isAiProposalSource(source) ? source : null
-  const chromePrep = !!platform && sourceAllowed(platform) && quickApplySupported(rased.platform)
+  const browserPrep = !!platform && sourceAllowed(platform) && quickApplySupported(rased.platform)
 
   return <div className="proposal-page">
     <button className="btn ghost sm" onClick={() => go({ name: 'project', id: projectId })}>{ar ? 'المشروع →' : '← Project'}</button>
@@ -150,7 +152,7 @@ export function ProposalView({ lang, projectId }: { lang: Lang; projectId: numbe
       <div className="row-actions"><button className="btn primary" disabled={!preview || !consent || !hasKey || busy || saving || preparing} onClick={() => void generate()}>{busy ? (ar ? 'جارٍ التوليد…' : 'Generating…') : (ar ? 'توليد المسودة' : 'Generate draft')}</button>{busy && <button className="btn" onClick={() => void rased.cancelProposal()}>{ar ? 'إلغاء' : 'Cancel'}</button>}</div>
     </section>
     {draft && <section className="proposal-card"><h3>{ar ? 'مسودتك' : 'Your draft'}</h3><p className="muted small" dir="auto">{draft.provider && draft.model ? `${AI_NAMES[draft.provider]} · ${draft.model}` : (ar ? 'مسودة سابقة — المصدر غير مسجل' : 'Earlier draft — source not recorded')}</p><textarea aria-label={ar ? 'نص مسودة العرض' : 'Proposal draft text'} className="textarea proposal-editor" dir="auto" maxLength={12000} value={draft.proposal} disabled={preparing || busy || saving} onChange={e => setDraft({ ...draft, proposal: e.target.value })} />
-      <div className="row-actions"><button className="btn" disabled={preparing || busy || saving || draft.proposal === saved} onClick={() => void save()}>{ar ? 'حفظ محليًا' : 'Save locally'}</button><button className="btn" onClick={() => void copy()}>{copied ? (ar ? 'تم النسخ' : 'Copied') : (ar ? 'نسخ العرض' : 'Copy proposal')}</button>{platform && chromePrep && <button className="btn" disabled={preparing || busy || saving || quickActive} onClick={() => void prepareQuick()}>{ar ? 'تجهيز بهذا العرض في Chrome' : 'Prepare in Chrome with this proposal'}</button>}<button className="btn primary" onClick={() => void open()}>{ar ? 'فتح المشروع في المتصفح' : 'Open project in browser'}</button><button className="btn danger" disabled={preparing || busy || saving} onClick={() => { if (window.confirm(ar ? 'حذف المسودة المحفوظة؟' : 'Delete saved draft?')) void rased.deleteProposalDraft(projectId).then(() => { setDraft(null); setSaved('') }).catch(() => setError(ar ? 'تعذر حذف المسودة.' : 'Could not delete the draft.')) }}>{ar ? 'حذف المسودة' : 'Delete draft'}</button></div>
+      <div className="row-actions"><button className="btn" disabled={preparing || busy || saving || draft.proposal === saved} onClick={() => void save()}>{ar ? 'حفظ محليًا' : 'Save locally'}</button><button className="btn" onClick={() => void copy()}>{copied ? (ar ? 'تم النسخ' : 'Copied') : (ar ? 'نسخ العرض' : 'Copy proposal')}</button>{platform && browserPrep && <button className="btn" disabled={preparing || busy || saving || quickActive} onClick={() => void prepareQuick()}>{ar ? `تجهيز بهذا العرض في ${browserName}` : `Prepare in ${browserName} with this proposal`}</button>}<button className="btn primary" onClick={() => void open()}>{ar ? 'فتح المشروع في المتصفح' : 'Open project in browser'}</button><button className="btn danger" disabled={preparing || busy || saving} onClick={() => { if (window.confirm(ar ? 'حذف المسودة المحفوظة؟' : 'Delete saved draft?')) void rased.deleteProposalDraft(projectId).then(() => { setDraft(null); setSaved('') }).catch(() => setError(ar ? 'تعذر حذف المسودة.' : 'Could not delete the draft.')) }}>{ar ? 'حذف المسودة' : 'Delete draft'}</button></div>
       {draft.assumptions.length > 0 && <><h4>{ar ? 'افتراضات تحتاج مراجعة' : 'Assumptions to review'}</h4><ul>{draft.assumptions.map((x, i) => <li key={i} dir="auto">{x}</li>)}</ul></>}
       {draft.questions.length > 0 && <><h4>{ar ? 'أسئلة مقترحة' : 'Suggested questions'}</h4><ul>{draft.questions.map((x, i) => <li key={i} dir="auto">{x}</li>)}</ul></>}
     </section>}
