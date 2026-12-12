@@ -22,11 +22,20 @@ const git = (args, stdio = 'pipe') => execFileSync('git', args, {
   cwd: repo, stdio, encoding: 'utf8', windowsHide: true, timeout: 300_000
 })
 
+const EXTENSION_IDENTITY = 'src/shared/extension/identity.ts'
+const extensionVersionAt = ref => {
+  try { return /EXTENSION_VERSION = '([^']+)'/.exec(git(['show', `${ref}:${EXTENSION_IDENTITY}`]))?.[1] ?? null } catch { return null }
+}
+
+// The newest older release whose bundled extension differs from this tree, so a patch
+// release that keeps the extension still exercises the reload after an extension update.
 function previousRelease() {
   const version = /^(\d+)\.(\d+)\.(\d+)/.exec(require('../package.json').version)
   assert.ok(version, 'package.json must have a release version')
+  const current = /EXTENSION_VERSION = '([^']+)'/.exec(readFileSync(join(repo, EXTENSION_IDENTITY), 'utf8'))?.[1]
   const tags = git(['tag', '--merged', 'HEAD', '--sort=-version:refname']).split(/\r?\n/)
   return tags.find(tag => {
+    if (current && extensionVersionAt(tag) === current) return false
     const match = /^v(\d+)\.(\d+)\.(\d+)$/.exec(tag)
     if (!match) return false
     for (const index of [1, 2, 3]) {
