@@ -5,7 +5,7 @@ import { applyKhamsatCycle } from '../src/collector/khamsatPipeline.js'
 import { closeDatabase, openDatabase } from '../src/storage/db.js'
 import { addTombstones, getProjectById, getSourceState, listEventsByStatus } from '../src/storage/repositories.js'
 import { defaultSettings } from '../src/shared/types.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -13,7 +13,31 @@ const row = (id: number, title: string, published: string, interaction: string):
 const html = `<table id="forums_table"><tbody>${row(797930, 'طلب قديم', '28&#x2F;09&#x2F;2026 07:57:41 GMT', '28&#x2F;09&#x2F;2026 09:27:37 GMT')}${row(797934, 'مطلوب React &amp; TypeScript', '28&#x2F;09&#x2F;2026 09:08:28 GMT', '28&#x2F;09&#x2F;2026 09:08:28 GMT')}</tbody></table>`
 
 describe('Khamsat public listing', () => {
-  it('reads all rows and publication time, not activity order', () => {
+  const live = readFileSync(join(__dirname, 'fixtures', 'khamsat-requests-2026-12.html'), 'utf8')
+  const topic = (id: number, title: string, published: string, activity: string): string => `<li class="row-item" id="topic-${id}"><div class="row-body"><h3 class="row-name topic-title"><a href="/community/requests/${id}-x">${title}</a></h3><p class="meta"><span class="when-wide"><time datetime="${published}">منذ</time></span><span class="when-narrow">آخر تفاعل <time datetime="${activity}">الآن</time></span></p></div><div class="row-end topic-last"><p><span>آخر تعليق <time datetime="${activity}">الآن</time></span></p></div></li>`
+  const topics = (...rows: string[]): string => `<ol class="rows topic-list" id="topics">${rows.join('\n')}</ol>`
+
+  it('reads the December 2026 layout from a real page', () => {
+    const items = parseKhamsatRequests(live)
+    expect(items).toHaveLength(6)
+    expect(items[0]).toMatchObject({ externalId: '801895', title: 'مطلوب متخصص في قواعد البيانات لتنفيذ مشروع SQL', publishedAt: '2026-12-06T17:56:40.000Z' })
+    expect(items[0]?.url.startsWith('https://khamsat.com/community/requests/801895-')).toBe(true)
+    expect(items.every(item => isAllowedProjectUrl(item.url))).toBe(true)
+  })
+
+  it('takes the publication time, not the last activity shown next to it', () => {
+    const [item] = parseKhamsatRequests(topics(topic(900001, 'مطلوب React &amp; TypeScript', '2026-12-01T08:00:00Z', '2026-12-12T11:00:00Z')))
+    expect(item).toMatchObject({ externalId: '900001', title: 'مطلوب React & TypeScript', publishedAt: '2026-12-01T08:00:00.000Z' })
+  })
+
+  it('rejects a changed, empty or foreign-linked topic list', () => {
+    expect(() => parseKhamsatRequests('<ol class="rows topic-list" id="topics"></ol>')).toThrow('khamsat-list-empty-or-challenged')
+    expect(() => parseKhamsatRequests(topics(topic(900002, 'بلا تاريخ', 'yesterday', 'now')))).toThrow('khamsat-list-invalid-rows')
+    expect(() => parseKhamsatRequests(topics(topic(900003, 'طلب', '2026-12-01T08:00:00Z', '2026-12-01T08:00:00Z').replace('/community/requests/900003-x', 'https://evil.example/community/requests/900003')))).toThrow('khamsat-list-invalid-rows')
+    expect(() => parseKhamsatRequests(topics(topic(900004, 'طلب', '2026-12-01T08:00:00Z', '2026-12-01T08:00:00Z').replace('/community/requests/900004-x', '/community/requests/111-x')))).toThrow('khamsat-list-invalid-rows')
+  })
+
+  it('still reads the earlier table layout', () => {
     const items = parseKhamsatRequests(html)
     expect(items.map(item => item.externalId)).toEqual(['797930', '797934'])
     expect(items[1]?.title).toBe('مطلوب React & TypeScript')

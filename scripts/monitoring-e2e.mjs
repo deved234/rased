@@ -20,9 +20,8 @@ const stamp = () => new Date().toUTCString()
 const mostaql = ids => writeFileSync(join(profile, 'rss-fixture.xml'), `<rss version="2.0"><channel><title>Mostaql</title>${ids.map(id => `<item><title>Synthetic React ${id}</title><link>https://mostaql.com/go/${id}</link><description>Synthetic description</description><pubDate>${stamp()}</pubDate></item>`).join('')}</channel></rss>`)
 const nafezly = ids => writeFileSync(join(profile, 'nafezly-fixture.xml'), `<rss version="2.0"><channel><title>Nafezly</title>${ids.map(id => `<item><title>Synthetic React ${id}</title><link>https://nafezly.com/project/${id}-sample</link><description>Synthetic full description</description><pubDate>${stamp()}</pubDate></item>`).join('')}</channel></rss>`)
 function khamsat(ids) {
-  const now = new Date(), pad = value => String(value).padStart(2, '0')
-  const date = `${pad(now.getUTCDate())}/${pad(now.getUTCMonth()+1)}/${now.getUTCFullYear()} ${pad(now.getUTCHours())}:${pad(now.getUTCMinutes())}:${pad(now.getUTCSeconds())} GMT`
-  writeFileSync(join(profile, 'khamsat-fixture.html'), `<table id="forums_table"><tbody>${ids.map(id => `<tr id="forum_post-${id}"><td><h3 class="details-head"><a href="/community/requests/${id}-sample">Synthetic request ${id}</a></h3><span title="${date}">date</span></td></tr>`).join('')}</tbody></table>`)
+  const date = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')
+  writeFileSync(join(profile, 'khamsat-fixture.html'), `<ol class="rows topic-list" id="topics">${ids.map(id => `<li class="row-item" id="topic-${id}"><div class="row-body"><h3 class="row-name topic-title"><a href="/community/requests/${id}-sample">Synthetic request ${id}</a></h3><p class="meta"><span class="when-wide"><time datetime="${date}">date</time></span></p></div></li>`).join('')}</ol>`)
 }
 mostaql([900001]); nafezly([900101]); khamsat([900201])
 writeFileSync(join(profile, 'detail-fixture.html'), '<html><body><p>Synthetic details</p></body></html>')
