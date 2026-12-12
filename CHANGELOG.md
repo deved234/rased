@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.1 — 2026-12-12
+
+- Khamsat monitoring works again. Khamsat redesigned its service requests page on 2026-12-11, so every scan failed. RASED now reads the new page and still alerts only for requests posted after the last successful scan.
+- No database, privacy or analytics change; 0.16.0 can still open the database.
+
 ## 0.16.0 — 2026-12-10
 
 - Mostaql projects now show whether they are a one-time project or a recurring contract (weekly, monthly or every 3 months). You can filter by type, the Proposal Assistant writes per-period proposals, and Quick Apply fills recurring proposals with the price for one period.
