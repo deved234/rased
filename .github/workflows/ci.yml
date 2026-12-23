@@ -1,3 +1,4 @@
+# Node is pinned: 24.24.0 breaks the Intel Mac helper (nodejs/node issue 68460). Move on once fixed.
 name: Checks
 on:
   push:
@@ -14,7 +15,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: '24'
+          node-version: '24.23.0'
           cache: npm
       - run: npm ci
       # Fails when a test:* script in package.json is not assigned to a group below.
@@ -34,7 +35,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: '24'
+          node-version: '24.23.0'
           cache: npm
       - run: npm ci
       - run: node scripts/ensure-electron.mjs
@@ -67,7 +68,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: '24'
+          node-version: '24.23.0'
           cache: npm
       - run: npm ci
       - run: node scripts/ensure-electron.mjs
@@ -97,7 +98,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: '24'
+          node-version: '24.23.0'
           cache: npm
       - run: npm ci
       - run: node scripts/ensure-electron.mjs
@@ -127,7 +128,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: '24'
+          node-version: '24.23.0'
           cache: npm
       - if: runner.os == 'Linux'
         name: Prepare a headless display, Electron's sandbox and a keyring
@@ -178,7 +179,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: '24'
+          node-version: '24.23.0'
           cache: npm
       - if: runner.os == 'Linux'
         name: Prepare a headless display, Electron's sandbox and a keyring
