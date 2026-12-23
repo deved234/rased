@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.2 — 2026-12-23
+
+- Khamsat monitoring works again. Khamsat moved its service requests to `khamsat.com/requests` with a new layout, links and numbering, so every scan failed. RASED now reads the new page and opens the new links. Links saved before the move are still accepted.
+- Reading the Khamsat list no longer depends on the page's element names, so small layout changes are less likely to stop it.
+- No database, privacy or analytics change; 0.16.1 can still open the database.
+
 ## 0.16.1 — 2026-12-12
 
 - Khamsat monitoring works again. Khamsat redesigned its service requests page on 2026-12-11, so every scan failed. RASED now reads the new page and still alerts only for requests posted after the last successful scan.

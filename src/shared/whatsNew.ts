@@ -30,6 +30,13 @@ export function selectLatestWhatsNew(currentVersion: string, entries: readonly W
 
 // Newest release first; the owner confirms version and date before publishing.
 export const WHATS_NEW: readonly WhatsNewEntry[] = [{
+  version: '0.16.2',
+  date: '2026-12-23',
+  highlights: [
+    { icon: 'bell', title: { ar: 'رصد خمسات يعمل من جديد', en: 'Khamsat monitoring works again' }, body: { ar: 'نقل خمسات طلبات الخدمات إلى صفحة جديدة فتوقف رصدها. أصبح راصد يقرأ الصفحة الجديدة، وتعود تنبيهات الطلبات الجديدة وحدها بعد التحديث.', en: 'Khamsat moved its service requests to a new page, which stopped monitoring. RASED now reads the new page, and alerts for new requests come back by themselves after the update.' } },
+    { icon: 'external', title: { ar: 'روابط خمسات الجديدة', en: 'New Khamsat links' }, body: { ar: 'يفتح راصد طلبات خمسات بروابطها الجديدة من القائمة ومن التنبيه.', en: 'RASED opens Khamsat requests with their new links, from the list and from alerts.' } }
+  ]
+}, {
   version: '0.16.1',
   date: '2026-12-12',
   highlights: [
