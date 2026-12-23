@@ -21,14 +21,14 @@ const mostaql = ids => writeFileSync(join(profile, 'rss-fixture.xml'), `<rss ver
 const nafezly = ids => writeFileSync(join(profile, 'nafezly-fixture.xml'), `<rss version="2.0"><channel><title>Nafezly</title>${ids.map(id => `<item><title>Synthetic React ${id}</title><link>https://nafezly.com/project/${id}-sample</link><description>Synthetic full description</description><pubDate>${stamp()}</pubDate></item>`).join('')}</channel></rss>`)
 function khamsat(ids) {
   const date = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')
-  writeFileSync(join(profile, 'khamsat-fixture.html'), `<ol class="rows topic-list" id="topics">${ids.map(id => `<li class="row-item" id="topic-${id}"><div class="row-body"><h3 class="row-name topic-title"><a href="/community/requests/${id}-sample">Synthetic request ${id}</a></h3><p class="meta"><span class="when-wide"><time datetime="${date}">date</time></span></p></div></li>`).join('')}</ol>`)
+  writeFileSync(join(profile, 'khamsat-fixture.html'), `<ol class="rows topic-list" id="requests">${ids.map(id => `<li class="row-item" id="request-${id}"><div class="row-body"><h3 class="row-name topic-title"><a href="/requests/${id}-sample">Synthetic request ${id}</a></h3><p class="meta"><time datetime="${date}">date</time></p></div></li>`).join('')}</ol>`)
 }
 mostaql([900001]); nafezly([900101]); khamsat([900201])
 writeFileSync(join(profile, 'detail-fixture.html'), '<html><body><p>Synthetic details</p></body></html>')
 writeFileSync(join(profile, 'kaf-list-1.html'), '<div id="projects"><div class="project-box"><a href="https://kafiil.com/project/900301-sample">Synthetic KAF<span class="tag">مفتوح</span></a><span><i class="far fa-clock"></i>منذ دقيقة</span><p class="price">$25 - $50</p><p class="info-content">Synthetic description</p></div></div>')
 const configs = {}, configure = () => writeFileSync(join(profile, 'monitoring-config.json'), JSON.stringify(configs))
 const trace = () => existsSync(join(profile, 'test-trace.jsonl')) ? readFileSync(join(profile, 'test-trace.jsonl'), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : []
-const urls = { mostaql: 'https://mostaql.com/rss', khamsat: 'https://khamsat.com/community/requests', nafezly: 'https://nafezly.com/feed', kaf: 'https://kafiil.com/projects?sort=latest&page=1' }
+const urls = { mostaql: 'https://mostaql.com/rss', khamsat: 'https://khamsat.com/requests', nafezly: 'https://nafezly.com/feed', kaf: 'https://kafiil.com/projects?sort=latest&page=1' }
 const methods = { mostaql: ['getHealth', 'resume', 'pause'], khamsat: ['getKhamsatHealth', 'resumeKhamsat', 'pauseKhamsat'], nafezly: ['getNafezlyHealth', 'resumeNafezly', 'pauseNafezly'], kaf: ['getKafHealth', 'resumeKaf', 'pauseKaf'] }
 let child, ws, session, passed = 0
 const checks = []
