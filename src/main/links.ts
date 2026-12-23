@@ -1,4 +1,5 @@
 import { isKafProjectUrl } from '../collector/kaf.js'
+import { KHAMSAT_REQUEST_PATH } from '../collector/khamsat.js'
 // URL allow-list for opening projects in the user's default browser.
 // Only exact mostaql.com HTTPS project links. `openProject` prefers the
 // stored DB URL for a project id over any renderer-supplied string.
@@ -24,7 +25,7 @@ export function isAllowedProjectUrl(raw: string): boolean {
   if (u.protocol !== 'https:') return false
   if (u.username || u.password) return false
   if (u.hostname.toLowerCase() === 'nafezly.com') return !u.search && !u.hash && /^\/project\/\d+(?:-[^/]*)?\/?$/.test(u.pathname)
-  if (u.hostname.toLowerCase() === 'khamsat.com') return !u.search && !u.hash && /^\/community\/requests\/\d+(?:-[^/]*)?\/?$/.test(u.pathname)
+  if (u.hostname.toLowerCase() === 'khamsat.com') return !u.search && !u.hash && KHAMSAT_REQUEST_PATH.test(u.pathname)
   if (u.hostname.toLowerCase() !== 'mostaql.com') return false
   // Short links from RSS (/go/<id>) and canonical project pages.
   if (/^\/go\/\d+\/?$/.test(u.pathname)) return true

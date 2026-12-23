@@ -33,7 +33,7 @@ const writeRss = items => writeFileSync(join(profile, 'rss-fixture.xml'), rss(it
 writeRss([{ title: 'Review project 450', external: '90000450' }])
 writeFileSync(join(profile, 'detail-fixture.html'), readFileSync('tests/fixtures/detail-body.html', 'utf8') + readFileSync('tests/fixtures/detail-sample.html', 'utf8'))
 const khamsatStamp = date => new Date(date).toISOString().replace(/\.\d{3}Z$/, 'Z')
-const writeKhamsat = items => writeFileSync(join(profile, 'khamsat-fixture.html'), `<ol class="rows topic-list" id="topics">${items.map(p => `<li class="row-item" id="topic-${p.id}"><div class="row-body"><h3 class="row-name topic-title"><a href="/community/requests/${p.id}-${p.slug}">${p.title}</a></h3><p class="meta"><span class="when-wide"><time datetime="${khamsatStamp(p.publishedAt)}">date</time></span></p></div></li>`).join('')}</ol>`)
+const writeKhamsat = items => writeFileSync(join(profile, 'khamsat-fixture.html'), `<ol class="rows topic-list" id="requests">${items.map(p => `<li class="row-item" id="request-${p.id}"><div class="row-body"><h3 class="row-name topic-title"><a href="/requests/${p.id}-${p.slug}">${p.title}</a></h3><p class="meta"><time datetime="${khamsatStamp(p.publishedAt)}">date</time></p></div></li>`).join('')}</ol>`)
 writeKhamsat([{id:790001,slug:'baseline',title:'Old Khamsat request',publishedAt:Date.now()-3600000}])
 const nafezlyFeed = items => `\n<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Nafezly.com | نفذلي</title>${items.map(p => `<item><title>${p.title}</title><link>https://nafezly.com/project/${p.id}-${p.slug}</link><description>${p.description}</description><pubDate>${new Date(p.publishedAt).toUTCString()}</pubDate></item>`).join('')}</channel></rss>`
 const writeNafezly = items => writeFileSync(join(profile, 'nafezly-fixture.xml'), nafezlyFeed(items))
@@ -348,7 +348,7 @@ try {
   const khamsatToasts = traces().filter(t => t.kind === 'toast').slice(khamsatToastStart)
   check('only the fresh Khamsat request notifies and opens its own link', khamsatToasts.length === 1 && db.prepare("SELECT COUNT(*) n FROM notification_events e JOIN projects p ON p.id=e.project_id WHERE p.source='khamsat'").get().n === 1)
   // Windows-only by design: the Khamsat activation ticket is resolved from Windows toast XML.
-  if (process.platform === 'win32') check('fresh Khamsat toast activation resolves to its own project link', notificationDestination(db,khamsatToasts[0].data.toastXml)==='https://khamsat.com/community/requests/790002-fresh')
+  if (process.platform === 'win32') check('fresh Khamsat toast activation resolves to its own project link', notificationDestination(db,khamsatToasts[0].data.toastXml)==='https://khamsat.com/requests/790002-fresh')
   check('single Khamsat toast identifies its platform before the request title', khamsatToasts[0].data.title === 'Khamsat — New Khamsat request')
   check('old Khamsat discussion is marked recovered', db.prepare("SELECT discovery_kind FROM projects WHERE source='khamsat' AND external_id='790003'").get()?.discovery_kind === 'recovered')
   const khamsatOnly = await ev('(async()=>{const s=await window.rased.getSettings();return window.rased.queryProjectsPage({...s.displayQuery,source:"khamsat"},50,0)})()')

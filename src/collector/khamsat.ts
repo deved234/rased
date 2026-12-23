@@ -4,7 +4,9 @@ import type { UpsertInput } from '../storage/repositories.js'
 import { foldForSearch } from '../shared/filters.js'
 
 export const KHAMSAT_SOURCE = 'khamsat'
-export const KHAMSAT_REQUESTS_URL = 'https://khamsat.com/community/requests'
+export const KHAMSAT_REQUESTS_URL = 'https://khamsat.com/requests'
+/** Requests lived under /community until December 2026; saved projects keep those links. */
+export const KHAMSAT_REQUEST_PATH = /^\/(?:community\/)?requests\/(\d+)(?:-[^/]*)?\/?$/
 const MAX_HTML_BYTES = 1024 * 1024
 
 export interface KhamsatFetchResult {
@@ -68,24 +70,23 @@ function decodeText(input: string): string {
   }).replace(/\s+/g, ' ').trim()
 }
 
-interface KhamsatRow { id: string; href: string; title: string; publishedMs: number; publishedRaw: string }
+interface KhamsatRow { href: string; title: string; publishedMs: number; publishedRaw: string }
 
-// December 2026 layout: <ol id="topics"> of <li id="topic-ID">. The first <time> sits in
-// span.when-wide and is the publication time; span.when-narrow repeats the last activity.
-function readTopicRows(html: string): { rows: number; parsed: KhamsatRow[] } | null {
-  if (!/<ol\b[^>]*\bid=["']topics["']/i.test(html)) return null
-  const starts = [...html.matchAll(/<li\b[^>]*\bid=["']topic-(\d+)["'][^>]*>/gi)]
+// Khamsat moved and renamed its list twice in December 2026, so rows are recognised by what a
+// request must have rather than by element ids: a heading linking to /requests/ID, then its times.
+// Activity never precedes publication, so the earliest time in a row is the publication time.
+function readRequestRows(html: string): { rows: number; parsed: KhamsatRow[] } | null {
+  const headings = [...html.matchAll(/<h([2-4])\b[^>]*>\s*<a\b[^>]*\bhref=["']([^"']*\/requests\/\d+[^"']*)["'][^>]*>([\s\S]*?)<\/a>\s*<\/h\1>/gi)]
+  if (headings.length === 0) return /<ol\b[^>]*\bid=["'](?:requests|topics)["']/i.test(html) ? { rows: 0, parsed: [] } : null
   const parsed: KhamsatRow[] = []
-  starts.forEach((start, index) => {
-    const row = html.slice(start.index ?? 0, starts[index + 1]?.index ?? html.length)
-    const anchor = row.match(/<h3\b[^>]*class=["'][^"']*\btopic-title\b[^"']*["'][^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)
-    const time = row.match(/<span\b[^>]*class=["'][^"']*\bwhen-wide\b[^"']*["'][^>]*>\s*<time\b[^>]*\bdatetime=["'](\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)["']/i)?.[1]
-    const id = start[1]
-    if (!id || !anchor?.[1] || !anchor[2] || !time) return
-    const publishedMs = Date.parse(time)
-    if (Number.isFinite(publishedMs)) parsed.push({ id, href: anchor[1], title: anchor[2], publishedMs, publishedRaw: time })
+  headings.forEach((heading, index) => {
+    const row = html.slice(heading.index, headings[index + 1]?.index ?? html.length).split(/<\/(?:li|article|ol)>/i, 1)[0] ?? ''
+    const times = [...row.matchAll(/<time\b[^>]*\bdatetime=["'](\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)["']/gi)]
+      .map(match => ({ raw: match[1] ?? '', ms: Date.parse(match[1] ?? '') })).filter(time => Number.isFinite(time.ms))
+    const published = times.sort((a, b) => a.ms - b.ms)[0]
+    if (heading[2] && heading[3] && published) parsed.push({ href: heading[2], title: heading[3], publishedMs: published.ms, publishedRaw: published.raw })
   })
-  return { rows: starts.length, parsed }
+  return { rows: headings.length, parsed }
 }
 
 // Layout used until December 2026: table#forums_table rows with a GMT title attribute.
@@ -94,34 +95,33 @@ function readForumRows(html: string): { rows: number; parsed: KhamsatRow[] } | n
   const rows = [...html.matchAll(/<tr\b[^>]*\bid=["']forum_post-(\d+)["'][^>]*>[\s\S]*?<\/tr>/gi)]
   const parsed: KhamsatRow[] = []
   for (const match of rows) {
-    const id = match[1]
     const row = match[0]
     const anchor = row.match(/<h3\b[^>]*class=["'][^"']*details-head[^"']*["'][^>]*>\s*<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)
     const time = row.match(/<span\b[^>]*title=["'](\d{2}(?:&#x2F;|&#47;|\/)\d{2}(?:&#x2F;|&#47;|\/)\d{4} \d{2}:\d{2}:\d{2} GMT)["']/i)?.[1]
-    if (!id || !anchor?.[1] || !anchor[2] || !time) continue
+    if (!anchor?.[1] || !anchor[2] || !time) continue
     const raw = time.replace(/&#x2F;|&#47;/gi, '/')
     const date = raw.match(/^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT$/)
     if (!date) continue
     const publishedMs = Date.UTC(Number(date[3]), Number(date[2]) - 1, Number(date[1]), Number(date[4]), Number(date[5]), Number(date[6]))
-    if (Number.isFinite(publishedMs)) parsed.push({ id, href: anchor[1], title: anchor[2], publishedMs, publishedRaw: raw })
+    if (Number.isFinite(publishedMs)) parsed.push({ href: anchor[1], title: anchor[2], publishedMs, publishedRaw: raw })
   }
   return { rows: rows.length, parsed }
 }
 
 export function parseKhamsatRequests(html: string): UpsertInput[] {
-  const list = readTopicRows(html) ?? readForumRows(html)
+  const list = readForumRows(html) ?? readRequestRows(html)
   if (!list) throw new Error('khamsat-list-structure-missing')
   if (list.rows === 0) throw new Error('khamsat-list-empty-or-challenged')
   const items: UpsertInput[] = []
   const unique = new Set<string>()
   for (const row of list.parsed) {
-    if (unique.has(row.id)) continue
     const url = new URL(decodeText(row.href), KHAMSAT_REQUESTS_URL)
-    if (url.protocol !== 'https:' || url.hostname !== 'khamsat.com' || !new RegExp(`^/community/requests/${row.id}(?:-|/|$)`).test(url.pathname)) continue
+    const id = url.pathname.match(KHAMSAT_REQUEST_PATH)?.[1]
+    if (!id || url.origin !== 'https://khamsat.com' || unique.has(id)) continue
     const title = decodeText(row.title).slice(0, 500)
     if (!title) continue
-    unique.add(row.id)
-    items.push({ source: KHAMSAT_SOURCE, externalId: row.id, url: url.href, title, descriptionExcerpt: '', publishedAt: new Date(row.publishedMs).toISOString(), publishedRaw: row.publishedRaw })
+    unique.add(id)
+    items.push({ source: KHAMSAT_SOURCE, externalId: id, url: url.origin + url.pathname, title, descriptionExcerpt: '', publishedAt: new Date(row.publishedMs).toISOString(), publishedRaw: row.publishedRaw })
   }
   if (items.length === 0 || items.length < Math.ceil(list.rows * 0.8)) throw new Error('khamsat-list-invalid-rows')
   return items

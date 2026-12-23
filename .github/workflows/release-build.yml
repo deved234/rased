@@ -1,3 +1,4 @@
+# Node is pinned: 24.24.0 breaks the Intel Mac helper (nodejs/node issue 68460). Move on once fixed.
 name: Configured Windows release build
 on:
   workflow_dispatch:
@@ -20,7 +21,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: '24'
+          node-version: '24.23.0'
           cache: npm
       - name: Validate requested version
         run: node -e "if(require('./package.json').version!==process.env.REQUESTED_VERSION)throw Error('Committed version mismatch')"
@@ -69,7 +70,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: '24'
+          node-version: '24.23.0'
           cache: npm
       - name: Validate requested version
         run: node -e "if(require('./package.json').version!==process.env.REQUESTED_VERSION)throw Error('Committed version mismatch')"
@@ -118,7 +119,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: '24'
+          node-version: '24.23.0'
           cache: npm
       - name: Validate requested version
         run: node -e "if(require('./package.json').version!==process.env.REQUESTED_VERSION)throw Error('Committed version mismatch')"

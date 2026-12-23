@@ -17,7 +17,20 @@ describe('Khamsat public listing', () => {
   const topic = (id: number, title: string, published: string, activity: string): string => `<li class="row-item" id="topic-${id}"><div class="row-body"><h3 class="row-name topic-title"><a href="/community/requests/${id}-x">${title}</a></h3><p class="meta"><span class="when-wide"><time datetime="${published}">منذ</time></span><span class="when-narrow">آخر تفاعل <time datetime="${activity}">الآن</time></span></p></div><div class="row-end topic-last"><p><span>آخر تعليق <time datetime="${activity}">الآن</time></span></p></div></li>`
   const topics = (...rows: string[]): string => `<ol class="rows topic-list" id="topics">${rows.join('\n')}</ol>`
 
-  it('reads the December 2026 layout from a real page', () => {
+  it('reads the /requests page Khamsat moved to on 22 December 2026', () => {
+    const items = parseKhamsatRequests(readFileSync(join(__dirname, 'fixtures', 'khamsat-requests-2026-12-23.html'), 'utf8'))
+    expect(items).toHaveLength(6)
+    expect(items[0]).toMatchObject({ externalId: '612704', title: 'برمجه لعبه للاندرويد و الios', publishedAt: '2026-12-23T09:08:06.000Z' })
+    expect(items[0]?.url.startsWith('https://khamsat.com/requests/612704-')).toBe(true)
+    expect(items.every(item => isAllowedProjectUrl(item.url))).toBe(true)
+  })
+
+  it('survives renamed ids and classes, and drops link parameters', () => {
+    const [item] = parseKhamsatRequests('<div><article id="r9"><h2 class="new"><a class="x" href="/requests/612800-x?ref=list#top">مطلوب مصمم</a></h2><time datetime="2026-12-23T10:05:00Z">تعليق</time><time datetime="2026-12-23T09:00:00Z">نشر</time></article></div><footer><time datetime="2020-01-01T00:00:00Z">منذ</time></footer>')
+    expect(item).toMatchObject({ externalId: '612800', url: 'https://khamsat.com/requests/612800-x', publishedAt: '2026-12-23T09:00:00.000Z' })
+  })
+
+  it('reads the 12 December 2026 layout from a real page', () => {
     const items = parseKhamsatRequests(live)
     expect(items).toHaveLength(6)
     expect(items[0]).toMatchObject({ externalId: '801895', title: 'مطلوب متخصص في قواعد البيانات لتنفيذ مشروع SQL', publishedAt: '2026-12-06T17:56:40.000Z' })
@@ -34,7 +47,7 @@ describe('Khamsat public listing', () => {
     expect(() => parseKhamsatRequests('<ol class="rows topic-list" id="topics"></ol>')).toThrow('khamsat-list-empty-or-challenged')
     expect(() => parseKhamsatRequests(topics(topic(900002, 'بلا تاريخ', 'yesterday', 'now')))).toThrow('khamsat-list-invalid-rows')
     expect(() => parseKhamsatRequests(topics(topic(900003, 'طلب', '2026-12-01T08:00:00Z', '2026-12-01T08:00:00Z').replace('/community/requests/900003-x', 'https://evil.example/community/requests/900003')))).toThrow('khamsat-list-invalid-rows')
-    expect(() => parseKhamsatRequests(topics(topic(900004, 'طلب', '2026-12-01T08:00:00Z', '2026-12-01T08:00:00Z').replace('/community/requests/900004-x', '/community/requests/111-x')))).toThrow('khamsat-list-invalid-rows')
+    expect(() => parseKhamsatRequests('<ol class="rows" id="requests"></ol>')).toThrow('khamsat-list-empty-or-challenged')
   })
 
   it('still reads the earlier table layout', () => {
@@ -61,6 +74,10 @@ describe('Khamsat public listing', () => {
     expect(matchesKhamsatKeywords('مطلوب تصميم موقع React', ['react'], ['ترجمة'])).toBe(true)
     expect(matchesKhamsatKeywords('مطلوب تصميم موقع React', ['react'], ['تصميم'])).toBe(false)
     expect(isAllowedProjectUrl('https://khamsat.com/community/requests/797934-%D9%85%D8%B7%D9%84%D9%88%D8%A8')).toBe(true)
+    expect(isAllowedProjectUrl('https://khamsat.com/requests/612704-%D8%A8')).toBe(true)
+    expect(isAllowedProjectUrl('https://khamsat.com/requests/new')).toBe(false)
+    expect(isAllowedProjectUrl('https://khamsat.com/requests')).toBe(false)
+    expect(isAllowedProjectUrl('https://evil.example/requests/612704')).toBe(false)
     expect(isAllowedProjectUrl('https://evil.example/community/requests/797934')).toBe(false)
     expect(isAllowedProjectUrl('https://khamsat.com.evil.example/community/requests/797934')).toBe(false)
   })
