@@ -1,3 +1,4 @@
+import type { KhamsatLinkAction, KhamsatLinkStatus } from './khamsatLink.js'
 import type { ProfileSet, ProfileSetState } from './proposalProfiles.js'
 import type { AboutLink } from './about.js'
 import type { AnalyticsStatus, UiSurface } from './telemetry.js'
@@ -139,6 +140,8 @@ export interface RasedApi {
   resume(): Promise<SourceHealth>
   pauseKhamsat(): Promise<SourceHealth>
   resumeKhamsat(): Promise<SourceHealth>
+  getKhamsatLink(): Promise<KhamsatLinkStatus | null>
+  khamsatLinkAction(action: KhamsatLinkAction): Promise<MutationResult>
   pauseNafezly(): Promise<SourceHealth>
   pauseKaf(): Promise<SourceHealth>
   resumeNafezly(): Promise<SourceHealth>
@@ -205,6 +208,7 @@ export interface RasedApi {
   onProjectsChanged(cb: (e: RendererProjectEvent) => void): () => void
   onHealthChanged(cb: (h: SourceHealth) => void): () => void
   onKhamsatHealthChanged(cb: (h: SourceHealth) => void): () => void
+  onKhamsatLinkChanged(cb: (status: KhamsatLinkStatus) => void): () => void
   onNafezlyHealthChanged(cb: (h: SourceHealth) => void): () => void
   onKafHealthChanged(cb: (h: SourceHealth) => void): () => void
   onSettingsChanged(cb: (s: AppSettings) => void): () => void

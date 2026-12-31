@@ -1,3 +1,4 @@
+import type { KhamsatLinkAction, KhamsatLinkStatus } from '../shared/khamsatLink.js'
 import { validProfileId } from '../shared/proposalProfiles.js'
 // Preload: the ONLY bridge. Narrow, typed, no Node/SQL/fetch exposure.
 import { contextBridge, ipcRenderer } from 'electron'
@@ -88,6 +89,8 @@ const api: RasedApi = {
   resume: () => ipcRenderer.invoke(IPC.resume) as Promise<SourceHealth>,
   pauseKhamsat: () => ipcRenderer.invoke(IPC.pauseKhamsat) as Promise<SourceHealth>,
   resumeKhamsat: () => ipcRenderer.invoke(IPC.resumeKhamsat) as Promise<SourceHealth>,
+  getKhamsatLink: () => ipcRenderer.invoke(IPC.getKhamsatLink) as Promise<KhamsatLinkStatus | null>,
+  khamsatLinkAction: (action: KhamsatLinkAction) => ipcRenderer.invoke(IPC.khamsatLinkAction, action) as Promise<MutationResult>,
   pauseNafezly: () => ipcRenderer.invoke(IPC.pauseNafezly) as Promise<SourceHealth>,
   pauseKaf: () => ipcRenderer.invoke(IPC.pauseKaf) as Promise<SourceHealth>,
   resumeNafezly: () => ipcRenderer.invoke(IPC.resumeNafezly) as Promise<SourceHealth>,
@@ -143,6 +146,7 @@ const api: RasedApi = {
   onProjectsChanged: (cb: (e: RendererProjectEvent) => void) => sub(IPC.projectsChanged, cb),
   onHealthChanged: (cb: (h: SourceHealth) => void) => sub(IPC.healthChanged, cb),
   onKhamsatHealthChanged: (cb: (h: SourceHealth) => void) => sub(IPC.khamsatHealthChanged, cb),
+  onKhamsatLinkChanged: (cb: (status: KhamsatLinkStatus) => void) => sub(IPC.khamsatLinkChanged, cb),
   onNafezlyHealthChanged: (cb: (h: SourceHealth) => void) => sub(IPC.nafezlyHealthChanged, cb),
   onKafHealthChanged: (cb: (h: SourceHealth) => void) => sub(IPC.kafHealthChanged, cb),
   onSettingsChanged: (cb: (s: AppSettings) => void) => sub(IPC.settingsChanged, cb),

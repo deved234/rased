@@ -98,6 +98,8 @@ import {
 import { fetchRss, parseRssItems, RSS_URL } from '../collector/rss.js'
 import { fetchKhamsatRequests, KHAMSAT_SOURCE, matchesKhamsatKeywords, parseKhamsatRequests } from '../collector/khamsat.js'
 import { applyKhamsatCycle } from '../collector/khamsatPipeline.js'
+import { KhamsatBrowser, KHAMSAT_SIGNIN_REQUIRED } from './khamsatBrowser.js'
+import { KHAMSAT_LINKED_INTERVAL_MS, sanitizeKhamsatLinkAction } from '../shared/khamsatLink.js'
 import { fetchNafezlyFeed, matchesNafezlyKeywords, NAFEZLY_SOURCE, parseNafezlyFeed } from '../collector/nafezly.js'
 import { applyNafezlyCycle } from '../collector/nafezlyPipeline.js'
 import { normalizeItems, SOURCE } from '../collector/normalize.js'
@@ -119,7 +121,7 @@ import type { ProjectFacts } from '../shared/projectFacts.js'
 import { SourceArbiter, type ArbiterClaim } from '../collector/sourceArbiter.js'
 import { arbiterBudget } from '../collector/arbiterBudget.js'
 import { mergeSettings, notificationsAllowed, pickLatestProjectId } from './policies.js'
-import { isolatedTestHarness, insideTestProfile } from './testHarness.js'
+import { isolatedTestHarness, testKhamsatBrowser, insideTestProfile } from './testHarness.js'
 import { evaluateFilter, toFilterable } from '../shared/filters.js'
 import { dispatchPending, recoverPreviousSession, type SinglePayload, type SummaryPayload } from './notifier.js'
 import {
@@ -224,6 +226,8 @@ let sched: SchedulerState = initialSchedulerState()
 let paused = false
 /** Temporary, session-only pause for the Khamsat collector. */
 let khamsatPaused = false
+/** The user's own signed-in browser with RASED's separate profile; null until services start. */
+let khamsatBrowser: KhamsatBrowser | null = null
 let nafezlyPaused = false
 let inFlight = false
 let lastStartMs: number | null = null
@@ -396,6 +400,7 @@ function syncAnalyticsAccess(): void {
   lastAnalyticsAccess = allowed
   if (!allowed) {
     activeRss?.abort(); khamsatAbort?.abort(); nafezlyAbort?.abort()
+    void khamsatBrowser?.cancel(); void khamsatBrowser?.stop()
     enrichQueue.abortActive(); detailsFetcher.abortActive(); nafezlyFacts.abortActive()
     quickAssistant?.cancel(); aiService?.cancel(); extension?.cancel()
     compactWin?.close()
@@ -481,7 +486,7 @@ function applyMonitoringSettings(previous: AppSettings, next: AppSettings): void
     scheduleNext()
   }
   if (previous.khamsatEnabled !== next.khamsatEnabled) {
-    if (!next.khamsatEnabled) khamsatAbort?.abort()
+    if (!next.khamsatEnabled) { khamsatAbort?.abort(); void khamsatBrowser?.stop() }
     scheduleKhamsat(0)
   }
   if (previous.nafezlyEnabled !== next.nafezlyEnabled) {
@@ -655,7 +660,7 @@ function snapshotKhamsatHealth(): SourceHealth {
   const source = db ? getSourceState(db, KHAMSAT_SOURCE) : null
   const backoff = source?.backoffUntil ? Date.parse(source.backoffUntil) : NaN
   const state = monitoringState({ enabled: settings.khamsatEnabled, paused: khamsatPaused, backoffUntil: backoff, lastError: source?.lastError ?? null, lastSuccessAt: source?.lastSuccessAt ?? null, failures: source?.consecutiveFailures ?? 0 }, Date.now())
-  return { state, enabled: settings.khamsatEnabled, checking: khamsatInFlight && settings.khamsatEnabled && !khamsatPaused, ...monitoringFields(db, 'khamsat'), lastAttemptAt: source?.lastAttemptAt ?? null, lastSuccessAt: source?.lastSuccessAt ?? null, nextAttemptAt: khamsatNextAttemptMs ? new Date(khamsatNextAttemptMs).toISOString() : null, consecutiveFailures: source?.consecutiveFailures ?? 0, lastError: source?.lastError ?? null, lastDurationMs: khamsatLastDurationMs, lastItemCount: khamsatLastItemCount, effectiveIntervalMs: Number.isFinite(backoff) && backoff > Date.now() ? backoff - Date.now() : 5000, paused: state === 'paused' }
+  return { state, enabled: settings.khamsatEnabled, checking: khamsatInFlight && settings.khamsatEnabled && !khamsatPaused, ...monitoringFields(db, 'khamsat'), lastAttemptAt: source?.lastAttemptAt ?? null, lastSuccessAt: source?.lastSuccessAt ?? null, nextAttemptAt: khamsatNextAttemptMs ? new Date(khamsatNextAttemptMs).toISOString() : null, consecutiveFailures: source?.consecutiveFailures ?? 0, lastError: source?.lastError ?? null, lastDurationMs: khamsatLastDurationMs, lastItemCount: khamsatLastItemCount, effectiveIntervalMs: Number.isFinite(backoff) && backoff > Date.now() ? backoff - Date.now() : khamsatBrowser?.isLinked ? KHAMSAT_LINKED_INTERVAL_MS : 5000, paused: state === 'paused' }
 }
 
 function emitKhamsatHealth(): void {
@@ -952,14 +957,53 @@ async function flushPending(batchKeyForGap: string | null): Promise<void> {
 
 // ---------------------------------------------------------------- collector loop
 
+function broadcastKhamsatLink(): void {
+  if (khamsatBrowser && !quitRequested) broadcast(IPC.khamsatLinkChanged, khamsatBrowser.status())
+}
+
+/** One notice when monitoring stops until the user acts; it opens RASED, not a website. */
+function notifyKhamsatAttention(): void {
+  if (!settings.notificationsEnabled || !settings.khamsatNotificationsEnabled) return
+  const ar = settings.language === 'ar'
+  const title = ar ? 'رصد خمسات توقف' : 'Khamsat monitoring stopped'
+  const body = ar ? 'خمسات محتاج إنك تسجّل دخول أو تتحقق من جديد. افتح راصد ← الإعدادات ← المتابعة.' : 'Khamsat needs you to sign in or verify again. Open RASED, then Settings, then Watching.'
+  const openSettings = (): void => {
+    if (win?.isMinimized()) win.restore()
+    win?.show(); win?.focus()
+    win?.webContents.send(IPC.navigate, { hash: '#/settings/watching' })
+  }
+  if (testHarness) { testHarness.record('khamsat-attention', { title, body }); return }
+  if (!Notification.isSupported()) return
+  const notice = new Notification({ title, body, icon: iconPath('icon.png') })
+  notice.on('click', openSettings)
+  notice.show()
+}
+
+function khamsatLinked(): void {
+  if (!db) return
+  telemetry?.record('feature_used', { feature: 'khamsat_link', outcome: 'success' })
+  saveSourceState(db, { ...getSourceState(db, KHAMSAT_SOURCE), lastError: null, consecutiveFailures: 0, backoffUntil: null })
+}
+
+function khamsatLinkChanged(): void {
+  if (quitRequested) return
+  broadcastKhamsatLink()
+  // Linking works while monitoring is paused or disabled, but must not leave the browser running.
+  if (khamsatBrowser?.canRead && (khamsatPaused || !settings.khamsatEnabled)) void khamsatBrowser.stop()
+  scheduleKhamsat(khamsatBrowser?.canRead || !khamsatBrowser?.isLinked ? 0 : undefined)
+}
+
 function scheduleKhamsat(delayMs?: number): void {
   if (khamsatTimer) clearTimeout(khamsatTimer)
   khamsatTimer = null
   khamsatNextAttemptMs = null
   if (!applicationAccessAllowed() || !db || khamsatPaused || quitRequested || !settings.khamsatEnabled || khamsatInFlight) { emitKhamsatHealth(); return }
+  // Nothing to wait for: only the user can finish a sign-in or clear a block.
+  if (khamsatBrowser?.isLinked && !khamsatBrowser.canRead) { emitKhamsatHealth(); return }
   const state = getSourceState(db, KHAMSAT_SOURCE)
   const backoff = state.backoffUntil ? Math.max(0, Date.parse(state.backoffUntil) - Date.now()) : 0
-  const delay = Math.max(delayMs ?? 5000, backoff)
+  const base = khamsatBrowser?.isLinked ? KHAMSAT_LINKED_INTERVAL_MS + Math.floor(Math.random() * 10_001) : 5000
+  const delay = Math.max(delayMs ?? base, backoff)
   khamsatNextAttemptMs = Date.now() + delay
   khamsatTimer = setTimeout(() => void trackWork(runKhamsatCycle()), delay)
   emitKhamsatHealth()
@@ -969,13 +1013,16 @@ async function runKhamsatCycle(): Promise<void> {
   if (!applicationAccessAllowed() || !db || khamsatPaused || quitRequested || !settings.khamsatEnabled || khamsatInFlight) return
   const stored = getSourceState(db, KHAMSAT_SOURCE)
   if (stored.backoffUntil && Date.parse(stored.backoffUntil) > Date.now()) { scheduleKhamsat(); return }
+  const linkedRead = khamsatBrowser?.isLinked === true
+  // A linked account that needs the user (sign-in, block, open sign-in window) waits for them.
+  if (linkedRead && !khamsatBrowser!.canRead) { emitKhamsatHealth(); return }
   khamsatInFlight = true
   khamsatAbort = new AbortController()
   khamsatNextAttemptMs = null
   emitKhamsatHealth()
   try {
     saveSourceState(db, { ...stored, lastAttemptAt: new Date().toISOString() })
-    const result = await fetchKhamsatRequests(khamsatAbort.signal, collectorFetch)
+    const result = linkedRead ? await khamsatBrowser!.read(khamsatAbort.signal) : await fetchKhamsatRequests(khamsatAbort.signal, collectorFetch)
     if (!applicationAccessAllowed() || !db || khamsatPaused || quitRequested || !settings.khamsatEnabled || khamsatAbort.signal.aborted) return
     const nowMs = Date.now()
     const nowIso = new Date(nowMs).toISOString()
@@ -992,11 +1039,12 @@ async function runKhamsatCycle(): Promise<void> {
       const failures = previous.consecutiveFailures + 1
       const blocked = result.status === 202 || result.status === 401 || result.status === 403 || result.status === 429
       const errorCode = transportIssueCode(result)
-      const backoffMs = Math.max(result.retryAfterMs ?? 0, blocked ? 15 * 60_000 : Math.min(5 * 60_000, 5000 * 2 ** Math.min(failures, 6)))
+      const backoffMs = Math.max(result.retryAfterMs ?? 0, result.error === KHAMSAT_SIGNIN_REQUIRED ? 30 * 60_000 : blocked ? 15 * 60_000 : Math.min(5 * 60_000, 5000 * 2 ** Math.min(failures, 6)))
       runInTransaction(db, () => {
         saveSourceState(db!, { ...previous, lastAttemptAt: nowIso, lastError: errorCode, consecutiveFailures: failures, backoffUntil: new Date(nowMs + backoffMs).toISOString(), transportKind: 'html', runId })
         recordDiagnostic(db!, { at: nowIso, endpointKind: 'khamsat-list', status: 'failed', durationMs: result.durationMs, itemCount: null, errorCategory: failure, detail: `HTTP ${result.status ?? 'network'}; retry in ${backoffMs}ms` })
       })
+      if (linkedRead) { broadcastKhamsatLink(); if (['signin-needed', 'blocked'].includes(khamsatBrowser!.status().state)) notifyKhamsatAttention() }
       return
     }
     const { insertedIds, updatedIds, notifyIds } = applyKhamsatCycle(db, items, { nowMs, runId, durationMs: result.durationMs, settings })
@@ -1768,6 +1816,7 @@ async function doResume(): Promise<SourceHealth> {
 async function doPauseKhamsat(): Promise<SourceHealth> {
   khamsatPaused = true
   khamsatAbort?.abort()
+  void khamsatBrowser?.stop()
   if (khamsatTimer) clearTimeout(khamsatTimer)
   khamsatTimer = null
   khamsatNextAttemptMs = null
@@ -1864,6 +1913,7 @@ async function shutdown(): Promise<void> {
   activeRss?.abort()
   khamsatAbort?.abort()
   nafezlyAbort?.abort()
+  const closingKhamsat = khamsatBrowser?.dispose().catch(() => undefined)
   const closingFacts = nafezlyFacts.close()
   quickAssistant?.dispose()
   const closingAi = aiService?.close()
@@ -1894,6 +1944,7 @@ async function shutdown(): Promise<void> {
     if (flushing) await Promise.allSettled([flushing])
     await closingKaf
     await closingFacts
+    await closingKhamsat
     await closingAi
     await closingBackup
     await closingSearch
@@ -2184,11 +2235,26 @@ function registerIpc(): void {
   ipcMain.handle(IPC.resume, () => doResume())
   ipcMain.handle(IPC.pauseKhamsat, () => doPauseKhamsat())
   ipcMain.handle(IPC.resumeKhamsat, () => doResumeKhamsat())
+  ipcMain.handle(IPC.getKhamsatLink, event => localSender(event) ? khamsatBrowser?.status() ?? null : null)
+  ipcMain.handle(IPC.khamsatLinkAction, async (event, value: unknown) => {
+    const request = sanitizeKhamsatLinkAction(value)
+    if (!mainSender(event) || !khamsatBrowser || !request) return { ok: false, error: 'bad-request' }
+    try {
+      if (request.action === 'connect') return khamsatBrowser.connect(request.browser)
+      if (request.action === 'retry') return khamsatBrowser.retry()
+      if (request.action === 'finish') await khamsatBrowser.finish()
+      else if (request.action === 'cancel') await khamsatBrowser.cancel()
+      else await khamsatBrowser.disconnect()
+      return { ok: true }
+    } catch { auditUi(`khamsat-link-${request.action}-failed`); return { ok: false, error: 'link-failed' } }
+  })
   ipcMain.handle(IPC.pauseNafezly, () => doPauseNafezly())
   ipcMain.handle(IPC.resumeNafezly, () => doResumeNafezly())
   ipcMain.handle(IPC.refresh, () => {
     void kaf?.poll()
-    void trackWork(runKhamsatCycle())
+    // A signed-in account is read gently: repeated Refresh clicks do not load the page again.
+    const khamsatAttempt = khamsatBrowser?.isLinked && db ? Date.parse(getSourceState(db, KHAMSAT_SOURCE).lastAttemptAt ?? '') : NaN
+    if (!(Date.now() - khamsatAttempt < 20_000)) void trackWork(runKhamsatCycle())
     void trackWork(runNafezlyCycle())
     return trackWork(runCycle())
   })
@@ -2830,6 +2896,10 @@ async function boot(): Promise<void> {
   if(!testHarness){
     const protocolReady=IS_PACKAGED?app.setAsDefaultProtocolClient(activationScheme):app.setAsDefaultProtocolClient(activationScheme,process.execPath,[app.getAppPath()])
     if (extension) extension.protocolReady = protocolReady
+  }
+  const khamsatFixture = testHarness ? testKhamsatBrowser(app.getPath('userData')) : null
+  if (!testHarness || khamsatFixture) {
+    khamsatBrowser = new KhamsatBrowser({ dir: join(app.getPath('userData'), 'platform-browser'), changed: khamsatLinkChanged, linked: khamsatLinked, ...khamsatFixture })
   }
   if (testHarness) { paused = true; khamsatPaused = true; nafezlyPaused = true }
   const savedState = getSourceState(db, SOURCE)

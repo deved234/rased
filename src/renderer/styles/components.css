@@ -166,6 +166,10 @@
 .source-capabilities summary { cursor: pointer; }
 .source-capabilities li { margin-block: 6px; }
 .monitoring-source .set-row { flex-wrap: wrap; }
+.khamsat-link-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.khamsat-link-dialog ul { margin: 10px 0; padding-inline-start: 20px; display: grid; gap: 6px; }
+.khamsat-link-risk { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.khamsat-link-accept { display: flex; gap: 8px; align-items: flex-start; margin-block-start: 12px; }
 .monitoring-source .set-row > span:first-child { flex: 1; min-inline-size: min(180px, 100%); }
 .monitoring-intro .hint, .monitoring-source .hint { line-height: 1.8; }
 .monitoring-notices { flex-shrink: 0; margin: 10px 14px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); min-inline-size: 0; font-size: 0.9rem; }

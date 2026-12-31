@@ -6,6 +6,7 @@ import { STRINGS, type Lang } from '../i18n.js'
 import { rased } from '../api.js'
 import { Toggle } from '../components/ui.js'
 import { statusText, togglePause } from '../components/shell.js'
+import { KhamsatLinkSettings } from '../components/KhamsatLinkSettings.js'
 import { SourceHealthDetails } from '../components/SourceHealthDetails.js'
 
 export function SourceMonitoringSettings({ lang, settings, health, patchSettings }: { lang: Lang; settings: AppSettings; health: Record<SourceId, SourceHealth | null>; patchSettings: (patch: Partial<AppSettings>) => Promise<void> }): React.ReactElement {
@@ -34,6 +35,7 @@ export function SourceMonitoringSettings({ lang, settings, health, patchSettings
       return <section className="set-group monitoring-source" key={id} data-source={id} aria-labelledby={`monitoring-${id}`}>
         <h2 id={`monitoring-${id}`}>{ar ? `رصد ${name}` : `${name} monitoring`}</h2>
         <div className="set-row"><span>{ar ? 'تفعيل المصدر' : 'Enable source'}</span><Toggle checked={enabled} onChange={on => act(id, () => patchSettings({ [source.enabledKey]: on }))} label={ar ? `تفعيل رصد ${name}` : `Enable ${name} monitoring`} /></div>
+        {id === 'khamsat' && <KhamsatLinkSettings lang={lang} />}
         <div className="set-row"><span>{ar ? 'حالة الرصد' : 'Monitoring status'}</span><span>{enabled ? statusText(value, lang) : t.statusDisabled}</span><button className="btn sm" disabled={!enabled || !value || busySource === id} onClick={() => act(id, () => togglePause(id, value))}>{enabled && value?.paused ? t.resume : t.pause} {name}</button></div>
         <div className="set-row"><span>{ar ? 'تنبيهات هذه المنصة' : 'Alerts for this platform'}</span><Toggle checked={settings[source.alertsKey]} onChange={on => act(id, () => patchSettings({ [source.alertsKey]: on }))} label={ar ? `تفعيل تنبيهات ${name}` : `Enable ${name} alerts`} /></div>
         {(!enabled || !settings.notificationsEnabled) && <p className="hint">{ar ? 'لن تصل تنبيهات هذه المنصة أثناء تعطيل مصدرها أو إيقاف التنبيهات العامة.' : 'This platform cannot notify while its source or global notifications are disabled.'}</p>}

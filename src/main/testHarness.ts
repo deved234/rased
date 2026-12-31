@@ -207,3 +207,11 @@ export function testUpdater(profile: string, record: (kind: string, data: unknow
   }
   return new FixtureUpdater()
 }
+
+/** A loopback list page for the real-browser test; only read after isolatedTestHarness validated the profile. */
+export function testKhamsatBrowser(profile: string): { listUrl: string } | null {
+  const file = join(profile, 'khamsat-browser-fixture.json')
+  if (!existsSync(file)) return null
+  const { listUrl } = JSON.parse(readFileSync(file, 'utf8')) as { listUrl?: unknown }
+  return typeof listUrl === 'string' && /^http:\/\/127\.0\.0\.1:\d+\/requests$/.test(listUrl) ? { listUrl } : null
+}

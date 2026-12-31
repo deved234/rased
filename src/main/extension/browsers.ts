@@ -90,6 +90,11 @@ export function findBrowser(
   }
 }
 
+/** The program to start directly. On macOS findBrowser returns the .app folder, not the program inside it. */
+export function browserExecutable(browser: ExtensionBrowser, platform: NodeJS.Platform = process.platform, found: string | undefined = findBrowser(browser)): string | undefined {
+  return found && platform === 'darwin' ? posix.join(found, 'Contents', 'MacOS', browsers[browser].macApp) : found
+}
+
 export function installedExtensionBrowsers(): ExtensionBrowser[] {
   return EXTENSION_BROWSERS.filter(browser => !!findBrowser(browser))
 }

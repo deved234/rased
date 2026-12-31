@@ -1,6 +1,6 @@
 # الخصوصية
 
-2026-12-10 · RASED · david atef
+2026-12-31 · RASED · david atef
 
 ## شرط إحصائيات الاستخدام
 
@@ -30,9 +30,13 @@
 
 تُحفظ المشاريع والمقتطفات والوصف المجلوب، حالة القراءة والمحفوظات والملاحظات والفلاتر والإعدادات والسجل التشخيصي محليًا في SQLite ومجلد بيانات التطبيق. لا يحتاج الرصد حساب راصد أو خادمًا خاصًا، ولا تُرفع قاعدة المشاريع أو السجل التشخيصي تلقائيًا للمطور. إحصائيات الاستخدام المنفصلة المشروطة بالقبول موضحة أعلاه.
 
+## ربط حساب خمسات
+
+ربط خمسات اختياري ومتوقف حتى توافق عليه، لأن خمسات أصبح يعرض قائمة الطلبات للأعضاء المسجلين فقط. عند الربط يفتح راصد نافذة منفصلة من Google Chrome أو Microsoft Edge أو Brave المثبت على جهازك، بملف خاص براصد، وتسجّل دخولك فيها بنفسك. بعدها يشغّل راصد هذا المتصفح في الخلفية دون نافذة أثناء الرصد (وقد تظهر نافذة متصغّرة على بعض الأجهزة) ويفتح صفحة قائمة الطلبات كل دقيقة تقريبًا بحسابك، ويقرأ محتوى هذه الصفحة وحدها. لا يقرأ راصد كلمة السر أو ملفات تعريف الارتباط، ولا يقدّم أو يرد، ولا يلمس ملف متصفحك العادي. يُحفظ تسجيل الدخول على جهازك فقط داخل مجلد بيانات راصد، بحماية المتصفح نفسه، ولا يدخل في النسخ الاحتياطية أو تصدير الإعدادات أو الإحصائيات؛ ومن يستطيع استخدام حسابك على الجهاز قد يصل إليه. يرى خمسات زياراتك كحساب مسجل، وقد يتصل المتصفح بشركته حسب سياستها، وتطبق سياسة Google إذا سجلت بحسابها. إذا طلب خمسات تسجيل الدخول أو أوقف الوصول يتوقف راصد حتى تتصرف أنت. شروط خمسات تذكر استخدام برامج للمنصة ضمن أسباب إيقاف الحساب، والقرار والمسؤولية لك. «فصل خمسات» يوقف القراءة ويمسح هذا الملف من جهازك، ولا ينهي جلساتك الأخرى في خمسات.
+
 ## الاتصالات الخارجية
 
-يتصل جهازك مباشرة بمستقل لجلب RSS وصفحات التفاصيل عند الحاجة، وبصفحة طلبات الخدمات غير الموجودة العامة في خمسات، وبخلاصة RSS العامة لنفذلي عند تفعيل رصده وصفحات مشاريعه العامة عند طلب الميزانية والمدة من المعاينة أو التفاصيل. تُحفظ بيانات البطاقة مؤقتًا محليًا لتقليل الطلبات وتحترم الإيقاف والتهدئة. قد يرى كل موقع ومزود الشبكة عنوان IP ووقت الطلب وبيانات الاتصال وUser-Agent. فتح رابط طلب أو مشروع أو GitHub أو LinkedIn أو Telegram (t.me) يشغّل متصفحك وتطبق سياسات تلك المواقع. لا يقرأ راصد جلسة المتصفح أو كلمات مرور المنصات. رصد خمسات ونفذلي لا يحتاج تسجيل دخول؛ وصف نفذلي الكامل الوارد في RSS يُحفظ محليًا. ويطلب صفحات المشاريع التي تتابعها دوريًا كما هو موضح في «متابعة المشاريع».
+يتصل جهازك مباشرة بمستقل لجلب RSS وصفحات التفاصيل عند الحاجة، وبصفحة طلبات الخدمات غير الموجودة في خمسات، وبخلاصة RSS العامة لنفذلي عند تفعيل رصده وصفحات مشاريعه العامة عند طلب الميزانية والمدة من المعاينة أو التفاصيل. تُحفظ بيانات البطاقة مؤقتًا محليًا لتقليل الطلبات وتحترم الإيقاف والتهدئة. قد يرى كل موقع ومزود الشبكة عنوان IP ووقت الطلب وبيانات الاتصال وUser-Agent. فتح رابط طلب أو مشروع أو GitHub أو LinkedIn أو Telegram (t.me) يشغّل متصفحك وتطبق سياسات تلك المواقع. لا يقرأ راصد جلسة متصفحك العادي أو كلمات مرور المنصات. رصد مستقل ونفذلي وكاف لا يحتاج تسجيل دخول، ورصد خمسات يحتاج ربط حسابك كما هو موضح في «ربط حساب خمسات»؛ وصف نفذلي الكامل الوارد في RSS يُحفظ محليًا. ويطلب صفحات المشاريع التي تتابعها دوريًا كما هو موضح في «متابعة المشاريع».
 
 ## مساعد العروض وGemini وOpenAI وClaude
 
@@ -70,7 +74,7 @@
 
 # Privacy
 
-2026-12-10 · RASED · david atef
+2026-12-31 · RASED · david atef
 
 ## Required usage analytics acceptance
 
@@ -100,9 +104,13 @@ Your template, budget position and extra days remain local; optional settings ex
 
 Projects, excerpts, fetched descriptions, read states, bookmarks, notes, filters, settings and diagnostics are stored locally in SQLite and the application data folder. Monitoring requires no RASED account or dedicated backend. The project database and diagnostics are not automatically uploaded to the developer. Separate usage analytics and the configured-distribution acceptance requirement are described above.
 
+## Khamsat account link
+
+Linking Khamsat is optional and off until you agree, because Khamsat now shows its requests list to signed-in members only. When you link, RASED opens a separate window of the Google Chrome, Microsoft Edge or Brave installed on your device, with a profile that belongs to RASED, and you sign in there yourself. While monitoring runs, RASED then runs that browser in the background without a window (a minimized window may appear on some devices), opens the requests list about once a minute with your account, and reads the content of that page only. RASED does not read your password or cookies, does not apply or reply, and does not touch your normal browser profile. The sign-in is stored only on your device, inside the RASED data folder and under the browser’s own protection, and is excluded from backups, settings exports and analytics; someone who can use your account on this device may reach it. Khamsat sees these visits as your signed-in account, the browser may contact its own vendor under that vendor’s policy, and Google’s policy applies if you sign in with Google. If Khamsat asks for sign-in or restricts access, RASED stops until you act. Khamsat’s terms list using software for the platform among reasons for suspending an account; the decision and responsibility are yours. “Unlink Khamsat” stops reading and deletes this profile from your device; it does not end your other Khamsat sessions.
+
 ## External connections
 
-Your device contacts Mostaql directly for RSS and detail pages as needed, the public Khamsat unavailable-service requests listing, and the public Nafezly RSS feed when each source is enabled. Previewing or opening a Nafezly project may also request its public page for budget and duration. Project-card data is cached locally to reduce requests and honors source pause and cooldowns. Each site and network provider may receive your IP address, request timing, connection metadata and User-Agent. Project, request, GitHub, LinkedIn and Telegram (t.me) links open in your browser and those sites apply their own policies. RASED does not read your browser session or platform passwords. Khamsat and Nafezly monitoring need no login; Nafezly descriptions supplied in RSS are stored locally. Pages of projects you watch are also requested periodically, as described in "Project watch".
+Your device contacts Mostaql directly for RSS and detail pages as needed, the Khamsat unavailable-service requests listing, and the public Nafezly RSS feed when each source is enabled. Previewing or opening a Nafezly project may also request its public page for budget and duration. Project-card data is cached locally to reduce requests and honors source pause and cooldowns. Each site and network provider may receive your IP address, request timing, connection metadata and User-Agent. Project, request, GitHub, LinkedIn and Telegram (t.me) links open in your browser and those sites apply their own policies. RASED does not read your normal browser session or platform passwords. Mostaql, Nafezly and KAF monitoring need no login; Khamsat monitoring requires linking your account, as described in "Khamsat account link"; Nafezly descriptions supplied in RSS are stored locally. Pages of projects you watch are also requested periodically, as described in "Project watch".
 
 ## Proposal Assistant: Gemini, OpenAI and Claude
 

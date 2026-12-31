@@ -211,6 +211,7 @@
     "test:kaf": "node scripts/kaf-e2e.mjs",
     "test:data": "node scripts/data-e2e.mjs",
     "test:monitoring": "node scripts/monitoring-e2e.mjs",
+    "test:khamsat-link": "node scripts/khamsat-link-e2e.mjs",
     "test:project-facts": "node scripts/project-facts-e2e.mjs",
     "test:notification-activation": "node scripts/notification-activation-e2e.mjs",
     "test:telemetry": "node scripts/telemetry-worker-test.mjs && node scripts/telemetry-e2e.mjs && node scripts/telemetry-lifecycle-e2e.mjs",

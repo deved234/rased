@@ -29,6 +29,11 @@ export async function fetchKhamsatRequests(signal?: AbortSignal, fetchImpl: type
     const retryAfter = response.headers.get('retry-after')
     const retryAfterMs = retryAfter && /^\d+$/.test(retryAfter) ? Math.min(Number(retryAfter) * 1000, 86_400_000) : null
     if (!response.ok) return { ok: false, status: response.status, durationMs: Date.now() - started, retryAfterMs, error: `HTTP ${response.status}` }
+    // Since late December 2026 visitors without an account are redirected to the sign-in page.
+    if (/^https:\/\/(?:khamsat\.com\/login(?:[/?]|$)|accounts\.hsoub\.com\/)/.test(response.url)) {
+      await response.body?.cancel().catch(() => undefined)
+      return { ok: false, status: response.status, durationMs: Date.now() - started, retryAfterMs: null, error: 'signin-required' }
+    }
     if (!response.headers.get('content-type')?.toLowerCase().includes('text/html')) return { ok: false, status: response.status, durationMs: Date.now() - started, retryAfterMs: null, error: 'unexpected content type' }
     const reader = response.body?.getReader()
     if (!reader) return { ok: false, status: response.status, durationMs: Date.now() - started, retryAfterMs: null, error: 'empty response' }
