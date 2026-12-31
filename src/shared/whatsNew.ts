@@ -30,6 +30,13 @@ export function selectLatestWhatsNew(currentVersion: string, entries: readonly W
 
 // Newest release first; the owner confirms version and date before publishing.
 export const WHATS_NEW: readonly WhatsNewEntry[] = [{
+  version: '0.17.0',
+  date: '2027-01-01',
+  highlights: [
+    { icon: 'bell', title: { ar: 'اربط خمسات لتعود تنبيهاته', en: 'Link Khamsat to get its alerts back' }, body: { ar: 'أصبح خمسات يعرض الطلبات للأعضاء المسجلين فقط. افتح الإعدادات ← المتابعة، واضغط «ربط خمسات»، وسجّل دخولك مرة واحدة.', en: 'Khamsat now shows requests to signed-in members only. Open Settings → Watching, press “Link Khamsat”, and sign in once.' } },
+    { icon: 'info', title: { ar: 'الربط اختياري والدخول على جهازك', en: 'Optional, and kept on your device' }, body: { ar: 'يقرأ راصد قائمة الطلبات فقط، ولا يقرأ كلمة السر. اقرأ التنبيه الخاص بشروط خمسات قبل الموافقة، ويمكنك فصل الحساب في أي وقت.', en: 'RASED reads the requests list only, never your password. Read the note about Khamsat’s terms before you agree. You can unlink at any time.' } }
+  ]
+}, {
   version: '0.16.2',
   date: '2026-12-23',
   highlights: [

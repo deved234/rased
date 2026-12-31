@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.0 — 2027-01-01
+
+- Khamsat alerts are back through an optional account link. Khamsat now shows its requests list to signed-in members only. Users sign in once in their own Chrome, Edge or Brave with a separate profile, and RASED reads only the requests list, about once a minute, in the background.
+- Monitoring stops with a clear notice when the sign-in expires or Khamsat restricts access. Unlinking deletes RASED's sign-in from the device.
+- RASED now alerts for requests that Khamsat lists up to two hours after their publication time, instead of saving them silently.
+- Privacy and terms describe the account link. No database change; analytics disclosure unchanged (`2026-11-27-v6`).
+
 ## 0.16.2 — 2026-12-23
 
 - Khamsat monitoring works again. Khamsat moved its service requests to `khamsat.com/requests` with a new layout, links and numbering, so every scan failed. RASED now reads the new page and opens the new links. Links saved before the move are still accepted.

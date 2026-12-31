@@ -1,9 +1,10 @@
 import type { SourceHealth } from './types.js'
 import type { SourceId } from './sources.js'
 
-export type MonitoringIssue = 'network' | 'timeout' | 'restricted' | 'rate-limited' | 'content' | 'server' | 'unknown'
+export type MonitoringIssue = 'network' | 'timeout' | 'restricted' | 'rate-limited' | 'content' | 'server' | 'signin' | 'unknown'
 
 export function transportIssueCode(result: { ok: boolean; status: number | null; error?: string }): string {
+  if (result.error === 'signin-required') return 'signin-required'
   if (result.status !== null && (result.status >= 400 || result.status === 202)) return `http-${result.status}`
   if (result.ok) return 'invalid_content'
   if (result.status !== null) return 'invalid_content'
@@ -13,6 +14,7 @@ export function transportIssueCode(result: { ok: boolean; status: number | null;
 /** Classify old and new collector errors without exposing raw responses to the UI. */
 export function monitoringIssue(error: string | null): MonitoringIssue | null {
   if (!error || error === 'catch-up-incomplete') return null
+  if (error === 'signin-required') return 'signin'
   if (/429|rate.?limit/i.test(error)) return 'rate-limited'
   if (/forbidden|401|403|202|challenge|protection/i.test(error)) return 'restricted'
   if (/timeout|timed.?out|abort/i.test(error)) return 'timeout'
@@ -26,7 +28,7 @@ export function monitoringState(input: { enabled: boolean; paused: boolean; back
   if (!input.enabled) return 'disabled'
   if (input.paused) return 'paused'
   const issue = monitoringIssue(input.lastError)
-  if (issue === 'restricted') return 'needs-review'
+  if (issue === 'restricted' || issue === 'signin') return 'needs-review'
   if (input.backoffUntil > now) return 'backing-off'
   if ((issue === 'network' || issue === 'timeout') && input.failures >= 2) return 'offline'
   if (issue) return 'error'

@@ -20,7 +20,18 @@ RASED is a desktop Electron/React/TypeScript app for Windows, macOS and Linux wi
 
 ## Monitoring
 
-Mostaql uses public RSS with optional detail enrichment; Khamsat uses its public requests listing; Nafezly uses its public RSS description and fetches public project-card budget/duration on demand when a project is previewed or opened. Healthy polling is approximately five seconds for Mostaql/Khamsat and 15–18 seconds for Nafezly. Each source has its own baseline, scheduler, pause and notification settings. Errors and `Retry-After` trigger backoff. Publication/feed delays remain outside the app's control.
+Mostaql uses public RSS with optional detail enrichment; Khamsat shows its requests listing to signed-in members only, so it is read through an optional account link (below); Nafezly uses its public RSS description and fetches public project-card budget/duration on demand when a project is previewed or opened. Healthy polling is approximately five seconds for Mostaql, 60–70 seconds for a linked Khamsat account and 15–18 seconds for Nafezly. Each source has its own baseline, scheduler, pause and notification settings. Errors and `Retry-After` trigger backoff. Publication/feed delays remain outside the app's control.
+
+### Khamsat account link
+
+`src/main/khamsatBrowser.ts` starts the user's installed Chrome, Edge or Brave with a separate profile in `<userData>/platform-browser`. It is off until the user accepts the notice in Settings → Watching.
+
+- **Sign-in** is an ordinary browser window with no debugging connection, so Google sign-in works. The user signs in; RASED sees only that the window closed.
+- **Reading** starts the same profile with `--no-startup-window --remote-debugging-pipe` (a private pipe, never a port) and a CDP hidden page, so no window or taskbar button stays; a browser that refuses it falls back to a minimized window. It opens `https://khamsat.com/requests` and returns HTML only when the page address is exactly the list. The existing parser and pipeline handle the rest.
+- A sign-in page or a 401/403/429/verification response stops reading, closes the browser and shows one notice. It resumes only when the user acts; after a block, restarting RASED also allows one new attempt once the stored cooldown ends.
+- RASED never reads cookies or passwords, never fills or submits anything, and does not disguise the browser. Headless mode is not used.
+- Pausing, disabling the source, withdrawing access and quitting close the browser. Unlinking deletes the folder. The folder and link state are outside backups, settings exports, reports and telemetry; `feature_used: khamsat_link` records only that linking succeeded.
+- Firefox and Safari are not supported for this link. Snap and Flatpak browsers are not guaranteed.
 
 From 0.12.1 all collector requests (RSS/listings, details, enrichment and project watch) go through `src/main/systemFetch.ts`: a `fetch`-compatible adapter over Electron `net.request` on the in-memory `rased-network` session, so the operating system's proxy/PAC settings apply. It supports `redirect` manual (returns the 3xx with its `Location`), follow (up to 20 hops, final `response.url`) and error; sends no cookies, uses no HTTP cache, never answers auth prompts and closes any body still open 60 s after its response. `net.fetch` is not used because it rejects manual redirects. AI providers and the telemetry worker keep Node `fetch`. `npm run test:network` checks the adapter in real Electron with a loopback server and a fake proxy.
 

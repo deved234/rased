@@ -29,6 +29,11 @@ export async function fetchKhamsatRequests(signal?: AbortSignal, fetchImpl: type
     const retryAfter = response.headers.get('retry-after')
     const retryAfterMs = retryAfter && /^\d+$/.test(retryAfter) ? Math.min(Number(retryAfter) * 1000, 86_400_000) : null
     if (!response.ok) return { ok: false, status: response.status, durationMs: Date.now() - started, retryAfterMs, error: `HTTP ${response.status}` }
+    // Since late December 2026 visitors without an account are redirected to the sign-in page.
+    if (/^https:\/\/(?:khamsat\.com\/login(?:[/?]|$)|accounts\.hsoub\.com\/)/.test(response.url)) {
+      await response.body?.cancel().catch(() => undefined)
+      return { ok: false, status: response.status, durationMs: Date.now() - started, retryAfterMs: null, error: 'signin-required' }
+    }
     if (!response.headers.get('content-type')?.toLowerCase().includes('text/html')) return { ok: false, status: response.status, durationMs: Date.now() - started, retryAfterMs: null, error: 'unexpected content type' }
     const reader = response.body?.getReader()
     if (!reader) return { ok: false, status: response.status, durationMs: Date.now() - started, retryAfterMs: null, error: 'empty response' }
@@ -127,13 +132,22 @@ export function parseKhamsatRequests(html: string): UpsertInput[] {
   return items
 }
 
-/** Old discussions can re-enter page one after comments; first-seen alone is not a new request. */
+const CONTINUOUS_READING_MS = 5 * 60_000
+const LATE_LISTING_MS = 2 * 60 * 60_000
+
+/**
+ * Old discussions can re-enter page one after comments; first-seen alone is not a new request.
+ * Khamsat can also list a request 10-32 minutes after its publication time (seen on 31 December 2026).
+ * While reading is continuous, a first-seen request from the last two hours is therefore new.
+ * After an interruption the narrower window applies, so catching up does not send a burst of alerts.
+ */
 export function isFreshKhamsatRequest(publishedAt: string | null, lastSuccessAt: string | null, nowMs: number): boolean {
   if (!publishedAt || !lastSuccessAt) return false
   const published = Date.parse(publishedAt)
   const last = Date.parse(lastSuccessAt)
   if (!Number.isFinite(published) || !Number.isFinite(last)) return false
-  return published >= Math.max(last - 30_000, nowMs - 30 * 60_000) && published <= nowMs + 120_000
+  const earliest = nowMs - last <= CONTINUOUS_READING_MS ? nowMs - LATE_LISTING_MS : Math.max(last - 30_000, nowMs - 30 * 60_000)
+  return published >= earliest && published <= nowMs + 120_000
 }
 
 export function matchesKhamsatKeywords(title: string, any: string[], exclude: string[]): boolean {
