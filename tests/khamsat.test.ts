@@ -65,6 +65,21 @@ describe('Khamsat public listing', () => {
     expect(isFreshKhamsatRequest('2026-09-28T09:29:58Z', null, now)).toBe(false)
   })
 
+  it.each([
+    ['2026-12-31T19:02:51Z', '2026-12-31T19:11:50Z', '2026-12-31T19:12:57Z'],
+    ['2026-12-31T20:03:53Z', '2026-12-31T20:34:55Z', '2026-12-31T20:36:01Z'],
+    ['2026-12-31T20:07:25Z', '2026-12-31T20:36:01Z', '2026-12-31T20:37:07Z']
+  ])('alerts for a request published at %s that Khamsat listed late', (published, last, now) => {
+    expect(isFreshKhamsatRequest(published, last, Date.parse(now))).toBe(true)
+  })
+
+  it('keeps old discussions and long interruptions quiet', () => {
+    const now = Date.parse('2026-12-31T20:00:00Z')
+    expect(isFreshKhamsatRequest('2026-12-31T17:59:59Z', '2026-12-31T19:59:00Z', now)).toBe(false)
+    expect(isFreshKhamsatRequest('2026-12-31T19:20:00Z', '2026-12-31T19:10:00Z', now)).toBe(false)
+    expect(isFreshKhamsatRequest('2026-12-31T19:40:00Z', '2026-12-31T19:10:00Z', now)).toBe(true)
+  })
+
   it('rejects empty or altered list markup instead of treating it as no requests', () => {
     expect(() => parseKhamsatRequests('<html>challenge</html>')).toThrow()
     expect(() => parseKhamsatRequests('<table id="forums_table"></table>')).toThrow()
